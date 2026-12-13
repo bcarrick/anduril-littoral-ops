@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -62,6 +63,10 @@ namespace Dustfall.Littoral
         int selectedTrackIdx;
         Vector2 lastMouse;
         bool dragging;
+        float uiScale = 1f, uiW = 1440f, uiH = 900f;
+        float uiSafeX, uiSafeTopGui;
+        float touchThr, touchStr;
+        bool touchFlank;
 
         // Automated verification screenshot runner (-littoralVerify <dir>)
         bool verifying;
@@ -444,12 +449,15 @@ namespace Dustfall.Littoral
             if (mode == AppMode.LiveOps && sim.manualHelm && !paused)
             {
                 float thr = (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1f : 0f)
-                          - (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow) ? 1f : 0f);
+                          - (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow) ? 1f : 0f)
+                          + touchThr;
                 float str = (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1f : 0f)
-                          - (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f);
-                bool flank = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-                sim.StepHelmInputs(dt, thr, str, flank);
+                          - (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f)
+                          + touchStr;
+                bool flank = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || touchFlank;
+                sim.StepHelmInputs(dt, Clamp(thr, -1f, 1f), Clamp(str, -1f, 1f), flank);
             }
+            touchThr = 0f; touchStr = 0f; touchFlank = false;
 
             if (mode == AppMode.GuidedDemo && !demoPaused)
             {
@@ -549,16 +557,45 @@ namespace Dustfall.Littoral
                 return;
             }
 
-            bool overUi = (mode == AppMode.LiveOps && (Input.mousePosition.x > Screen.width - 335f || Input.mousePosition.y > Screen.height - 52f))
-                       || (mode == AppMode.GuidedDemo && Input.mousePosition.y < 145f);
-            if (Input.GetMouseButtonDown(0) && !overUi) { dragging = true; lastMouse = Input.mousePosition; }
-            if (Input.GetMouseButtonUp(0)) dragging = false;
+            UpdateUiMetrics();
+            Vector2 pointer = Input.touchCount > 0 ? Input.GetTouch(0).position : (Vector2)Input.mousePosition;
+            float ptrUiX = (pointer.x - uiSafeX) / uiScale;
+            float ptrUiY = ((Screen.height - pointer.y) - uiSafeTopGui) / uiScale;
+            bool overUi = (mode == AppMode.LiveOps && (ptrUiX > uiW - 335f || ptrUiY < 50f || ptrUiY > uiH - (sim.manualHelm ? 120f : 44f)))
+                       || (mode == AppMode.GuidedDemo && (ptrUiY > uiH - 180f || ptrUiY < 52f));
 
             Vector2 delta = Vector2.zero;
-            if (dragging)
+            if (Input.touchCount == 2)
             {
-                delta = (Vector2)Input.mousePosition - lastMouse;
-                lastMouse = Input.mousePosition;
+                dragging = false;
+                Touch t0 = Input.GetTouch(0), t1 = Input.GetTouch(1);
+                Vector2 prev0 = t0.position - t0.deltaPosition;
+                Vector2 prev1 = t1.position - t1.deltaPosition;
+                float prevDist = Vector2.Distance(prev0, prev1);
+                float curDist = Vector2.Distance(t0.position, t1.position);
+                if (prevDist > 1f)
+                {
+                    float pinch = (curDist - prevDist) / Max(1f, Screen.height * 0.35f);
+                    orbitDist = Clamp(orbitDist * (1f - pinch * 0.9f), 4.5f, 340f);
+                }
+            }
+            else if (Input.touchCount == 1)
+            {
+                Touch t = Input.GetTouch(0);
+                if (t.phase == TouchPhase.Began && !overUi) dragging = true;
+                else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) dragging = false;
+                if (dragging && t.phase == TouchPhase.Moved)
+                    delta = t.deltaPosition / Max(0.75f, uiScale);
+            }
+            else
+            {
+                if (Input.GetMouseButtonDown(0) && !overUi) { dragging = true; lastMouse = Input.mousePosition; }
+                if (Input.GetMouseButtonUp(0)) dragging = false;
+                if (dragging)
+                {
+                    delta = ((Vector2)Input.mousePosition - lastMouse) / Max(0.75f, uiScale);
+                    lastMouse = Input.mousePosition;
+                }
             }
 
             if (freeFlight && mode == AppMode.LiveOps)
@@ -737,7 +774,33 @@ namespace Dustfall.Littoral
             }
         }
 
-        // ---- AAA Custom Dark-Glass UI System (No default grey Unity buttons!) ----
+        // ---- AAA Custom Dark-Glass UI System (Responsive Desktop + Mobile Safe Area) ----
+        static Font LoadCrossPlatformFont(string[] preferred, int size)
+        {
+            var installed = new HashSet<string>(Font.GetOSInstalledFontNames(), StringComparer.OrdinalIgnoreCase);
+            var available = new List<string>();
+            for (int i = 0; i < preferred.Length; i++)
+                if (installed.Contains(preferred[i])) available.Add(preferred[i]);
+
+            Font f = available.Count > 0 ? Font.CreateDynamicFontFromOSFont(available.ToArray(), size) : null;
+            if (f == null) f = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (f == null) f = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            return f;
+        }
+
+        void UpdateUiMetrics()
+        {
+            Rect safe = Screen.safeArea;
+            if (safe.width < 100f || safe.height < 100f) safe = new Rect(0f, 0f, Screen.width, Screen.height);
+            uiScale = Clamp(Min(safe.width / 1380f, safe.height / 760f), 0.25f, 4f);
+            uiSafeX = safe.x;
+            uiSafeTopGui = Screen.height - (safe.y + safe.height);
+            uiW = safe.width / uiScale;
+            uiH = safe.height / uiScale;
+        }
+
+        Rect FullScreenUiRect() => new Rect(-uiSafeX / uiScale, -uiSafeTopGui / uiScale, Screen.width / uiScale, Screen.height / uiScale);
+
         void InitStyles()
         {
             if (stylesReady) return;
@@ -761,8 +824,8 @@ namespace Dustfall.Littoral
             }
             bottomGradTex.Apply();
 
-            uiFont = Font.CreateDynamicFontFromOSFont(new[] { "Helvetica Neue", "SF Pro Display", "Arial" }, 28);
-            monoFont = Font.CreateDynamicFontFromOSFont(new[] { "Menlo", "SF Mono", "Monaco" }, 18);
+            uiFont = LoadCrossPlatformFont(new[] { "Helvetica Neue", "SF Pro Display", "Roboto", "Noto Sans", "Droid Sans", "Arial" }, 28);
+            monoFont = LoadCrossPlatformFont(new[] { "Menlo", "SF Mono", "Monaco", "Roboto Mono", "Droid Sans Mono", "DejaVu Sans Mono", "Roboto" }, 18);
 
             heroTitleStyle = new GUIStyle { font = uiFont, fontSize = 46, fontStyle = FontStyle.Bold, normal = { textColor = new Color(0.95f, 0.96f, 0.98f) } };
             sectionTitleStyle = new GUIStyle { font = uiFont, fontSize = 22, fontStyle = FontStyle.Bold, normal = { textColor = new Color(0.94f, 0.96f, 0.98f) } };
@@ -838,158 +901,170 @@ namespace Dustfall.Littoral
         void OnGUI()
         {
             InitStyles();
-            if (mode == AppMode.MainMenu) { DrawMainMenu(); return; }
-            if (mode == AppMode.AppGuide) { DrawAppGuide(); return; }
-            if (hideHud) return;
-            if (mode == AppMode.GuidedDemo) { DrawGuidedDemo(); return; }
-            DrawLiveOpsHud();
+            UpdateUiMetrics();
+            Matrix4x4 prevMatrix = GUI.matrix;
+            GUI.matrix = Matrix4x4.TRS(new Vector3(uiSafeX, uiSafeTopGui, 0f), Quaternion.identity, new Vector3(uiScale, uiScale, 1f));
+            try
+            {
+                if (mode == AppMode.MainMenu) { DrawMainMenu(); return; }
+                if (mode == AppMode.AppGuide) { DrawAppGuide(); return; }
+                if (hideHud) return;
+                if (mode == AppMode.GuidedDemo) { DrawGuidedDemo(); return; }
+                DrawLiveOpsHud();
+            }
+            finally
+            {
+                GUI.matrix = prevMatrix;
+            }
         }
 
         void DrawMainMenu()
         {
-            float w = Screen.width, h = Screen.height;
-            GUI.DrawTexture(new Rect(0, 0, w * 0.62f, h), leftGradTex);
+            float w = uiW, h = uiH;
+            Rect fs = FullScreenUiRect();
+            GUI.DrawTexture(new Rect(fs.x, fs.y, fs.width * 0.64f, fs.height), leftGradTex);
 
-            float lx = 58f;
-            float top = 66f;
+            float lx = 48f;
+            float top = 36f;
             RectFill(new Rect(lx, top, 44, 3), AccentOrange);
-            GUI.Label(new Rect(lx + 56, top - 6, 360, 18), "ANDURIL  //  AUTONOMOUS MARITIME & COASTAL SIM", kickerStyle);
+            GUI.Label(new Rect(lx + 56, top - 6, 400, 18), "ANDURIL  //  AUTONOMOUS MARITIME & COASTAL SIM", kickerStyle);
 
-            GUI.Label(new Rect(lx - 2, top + 24, 520, 56), "LITTORAL OPS", heroTitleStyle);
-            GUI.Label(new Rect(lx, top + 82, 460, 44),
+            GUI.Label(new Rect(lx - 2, top + 20, 520, 54), "LITTORAL OPS", heroTitleStyle);
+            GUI.Label(new Rect(lx, top + 76, 480, 42),
                 "Raw real-world coastal defense theater. Watch guided autonomous demonstrations or take direct tactical and helm command.", bodyStyle);
 
-            float cy = top + 150f;
-            float cw = 456f, ch = 92f;
+            float cy = top + 132f;
+            float cw = 480f, ch = 88f;
             if (MenuCard(new Rect(lx, cy, cw, ch), "INTERACTIVE GAMEPLAY", "PLAY LIVE OPERATIONS",
-                "Command Lattice sensors, jam or intercept multi-domain threats, or press G to take first-person helm of the Wisp boat.", true))
+                "Command Lattice sensors, jam or intercept multi-domain threats, or take first-person helm of the Wisp boat.", true))
                 StartLiveOps();
-            cy += ch + 14f;
+            cy += ch + 12f;
 
             if (MenuCard(new Rect(lx, cy, cw, ch), "WATCH & LEARN", "GUIDED DEMO & LEARNING",
                 "Relaxed cinematic tour through Dive-XL, Wisp, Dive-LD underwater, Sentry, Ghost-X, and FLIR thermal optics."))
                 StartGuidedDemo(0);
-            cy += ch + 14f;
+            cy += ch + 12f;
 
             if (MenuCard(new Rect(lx, cy, cw, ch), "ORIENTATION", "HOW TO PLAY & APP GUIDE",
                 "Clear breakdown of all modes, controls, camera views, thermal sensors, and autonomous hardware in the theater."))
                 mode = AppMode.AppGuide;
-            cy += ch + 14f;
+            cy += ch + 12f;
 
             if (MenuCard(new Rect(lx, cy, cw, ch), "PRESERVED ARCHIVE", "12-CHAPTER PRODUCT EXPLORER & ARCADE",
                 "Open the original Dustfall Atlas 12-chapter interactive catalog, local reference photo comparison, and flight arcade."))
                 onSwitchToLegacy?.Invoke();
 
             // Clean bottom atmosphere & quit bar
-            float by = h - 56f;
+            float by = h - 50f;
             GUI.Label(new Rect(lx, by + 6, 115, 20), "ATMOSPHERE:", monoStyle);
             float wx = lx + 112f;
             for (int i = 0; i < WeatherNames.Length; i++)
             {
-                if (SleekButton(new Rect(wx, by, 108, 28), WeatherNames[i], weather == (WeatherPreset)i))
+                if (SleekButton(new Rect(wx, by, 108, 30), WeatherNames[i], weather == (WeatherPreset)i))
                 {
                     weather = (WeatherPreset)i;
                     ApplyWeatherAndOptics();
                 }
                 wx += 114f;
             }
-            if (SleekButton(new Rect(w - 118, by, 76, 28), "QUIT")) Application.Quit();
+            if (SleekButton(new Rect(w - 110, by, 80, 30), "QUIT")) Application.Quit();
 
             // Subtle live scene caption bottom-right
-            GUI.Label(new Rect(w - 390, h - 98, 340, 18), "LIVE REAL-TIME SCENE  ·  NORTH ATLANTIC HARBOR", monoStyle);
-            GUI.Label(new Rect(w - 390, h - 78, 340, 20), "Dive-XL XLAUV moored at floodlit concrete quay", bodyStyle);
+            GUI.Label(new Rect(w - 380, h - 94, 350, 18), "LIVE REAL-TIME SCENE  ·  NORTH ATLANTIC HARBOR", monoStyle);
+            GUI.Label(new Rect(w - 380, h - 74, 350, 20), "Dive-XL XLAUV moored at floodlit concrete quay", bodyStyle);
         }
 
         void DrawAppGuide()
         {
-            float w = Screen.width, h = Screen.height;
-            RectFill(new Rect(0, 0, w, h), new Color(0.025f, 0.036f, 0.050f, 0.90f));
+            float w = uiW, h = uiH;
+            RectFill(FullScreenUiRect(), new Color(0.025f, 0.036f, 0.050f, 0.90f));
 
-            float pad = 60f;
-            RectFill(new Rect(pad, 48, 44, 3), AccentOrange);
-            GUI.Label(new Rect(pad + 56, 42, 340, 18), "LITTORAL OPS  //  ORIENTATION & CONTROLS", kickerStyle);
-            GUI.Label(new Rect(pad, 68, 520, 42), "How to Play & Explore", sectionTitleStyle);
+            float pad = 44f;
+            RectFill(new Rect(pad, 34, 44, 3), AccentOrange);
+            GUI.Label(new Rect(pad + 56, 28, 360, 18), "LITTORAL OPS  //  ORIENTATION & CONTROLS", kickerStyle);
+            GUI.Label(new Rect(pad, 52, 520, 40), "How to Play & Explore", sectionTitleStyle);
 
-            if (SleekButton(new Rect(w - 220, 56, 160, 34), "BACK TO MENU (ESC)", false, true))
+            if (SleekButton(new Rect(w - 210, 42, 166, 36), "BACK TO MENU", false, true))
                 EnterMainMenu();
 
-            float colW = (w - pad * 2f - 36f) / 3f;
-            float top = 132f, cardH = h - 226f;
+            float colW = (w - pad * 2f - 32f) / 3f;
+            float top = 108f, cardH = h - 182f;
 
             // Column 1: Modes
             Rect c1 = new Rect(pad, top, colW, cardH);
             RectFill(c1, PanelObsidian); DrawBorder(c1, BorderHairline);
-            GUI.Label(new Rect(c1.x + 20, c1.y + 18, colW - 40, 20), "01  /  TWO WAYS TO EXPERIENCE", kickerStyle);
-            GUI.Label(new Rect(c1.x + 20, c1.y + 42, colW - 40, 24), "Learning vs. Live Gameplay", subTitleStyle);
-            GUI.Label(new Rect(c1.x + 20, c1.y + 76, colW - 40, cardH - 96),
-                "GUIDED DEMO & LEARNING\nSit back and watch an automated 6-part tour of Dive-XL, the Wisp patrol boat, Dive-LD underwater, the hilltop FOB, Ghost-X, and FLIR thermal optics. Drag to orbit or click Pause anytime.\n\n" +
+            GUI.Label(new Rect(c1.x + 18, c1.y + 16, colW - 36, 20), "01  /  TWO WAYS TO EXPERIENCE", kickerStyle);
+            GUI.Label(new Rect(c1.x + 18, c1.y + 38, colW - 36, 24), "Learning vs. Live Gameplay", subTitleStyle);
+            GUI.Label(new Rect(c1.x + 18, c1.y + 70, colW - 36, cardH - 86),
+                "GUIDED DEMO & LEARNING\nSit back and watch an automated 6-part tour of Dive-XL, the Wisp patrol boat, Dive-LD underwater, the hilltop FOB, Ghost-X, and FLIR thermal optics. Drag to orbit or tap Pause anytime.\n\n" +
                 "PLAY LIVE OPERATIONS\nCommand the coastal sector in real time: monitor multi-domain threats on Lattice, jam RF links with Pulsar EW, authorize Roadrunner-M or Copperhead-M intercepts, or drive the Wisp patrol boat yourself.\n\n" +
                 "12-CHAPTER EXPLORER & ARCADE\nAccess all 12 preserved Dustfall Atlas chapters and reference photos from the Main Menu.", bodyStyle);
 
             // Column 2: Controls
-            Rect c2 = new Rect(pad + colW + 18f, top, colW, cardH);
+            Rect c2 = new Rect(pad + colW + 16f, top, colW, cardH);
             RectFill(c2, PanelObsidian); DrawBorder(c2, BorderHairline);
-            GUI.Label(new Rect(c2.x + 20, c2.y + 18, colW - 40, 20), "02  /  CONTROLS & OPTICS", kickerStyle);
-            GUI.Label(new Rect(c2.x + 20, c2.y + 42, colW - 40, 24), "Camera, Helm & Combat Keys", subTitleStyle);
-            GUI.Label(new Rect(c2.x + 20, c2.y + 76, colW - 40, cardH - 96),
-                "1 – 6        Switch camera rigs (Boat, Dive-XL, Underwater, FOB, Ghost-X, Tactical)\n" +
-                "G            Take / release First-Person Helm of Wisp Patrol Boat\n" +
-                "W / S        Throttle forward / reverse (in Helm or Free-Fly)\n" +
-                "A / D        Steer rudder (in Helm) or Orbit camera\n" +
-                "SHIFT        Flank boost (38 knots on boat / fast Free-Fly)\n" +
-                "C            Switch Bridge / Stern Chase view while helming\n\n" +
-                "J            Jam selected threat with Pulsar-L EW\n" +
-                "SPACE        Authorize Roadrunner-M / Copperhead-M intercept\n" +
-                "T / N        Cycle Weather (Storm/Night) & Optics (EO / FLIR)\n" +
-                "F / P / H    Free-Flight  ·  Pause  ·  Hide HUD  ·  B Ref Photo\n" +
-                "ESC          Return cleanly to Main Menu anytime", bodyStyle);
+            GUI.Label(new Rect(c2.x + 18, c2.y + 16, colW - 36, 20), "02  /  CONTROLS & OPTICS", kickerStyle);
+            GUI.Label(new Rect(c2.x + 18, c2.y + 38, colW - 36, 24), "Touch, Camera, Helm & Combat", subTitleStyle);
+            GUI.Label(new Rect(c2.x + 18, c2.y + 70, colW - 36, cardH - 86),
+                "DRAG / PINCH   Orbit camera & pinch to zoom\n" +
+                "TOP BAR / 1–6  Switch rigs (Boat, Dive-XL, Subsea, FOB, Ghost-X, COP)\n" +
+                "HELM (G)       Take First-Person Helm of Wisp Patrol Boat\n" +
+                "W/S or ▲/▼     Throttle forward / reverse (in Helm)\n" +
+                "A/D or ◀/▶     Steer rudder (in Helm) or Orbit camera\n" +
+                "SHIFT / C      Flank boost (38 kts) · Bridge / Chase view\n\n" +
+                "JAM (J)        Jam selected threat with Pulsar-L EW\n" +
+                "INTERCEPT      Authorize Roadrunner-M / Copperhead-M launch\n" +
+                "T / N          Cycle Weather (Storm/Night) & Optics (EO / FLIR)\n" +
+                "ESC / BACK     Return cleanly to Main Menu anytime", bodyStyle);
 
             // Column 3: Assets
-            Rect c3 = new Rect(pad + (colW + 18f) * 2f, top, colW, cardH);
+            Rect c3 = new Rect(pad + (colW + 16f) * 2f, top, colW, cardH);
             RectFill(c3, PanelObsidian); DrawBorder(c3, BorderHairline);
-            GUI.Label(new Rect(c3.x + 20, c3.y + 18, colW - 40, 20), "03  /  MULTI-DOMAIN ASSETS", kickerStyle);
-            GUI.Label(new Rect(c3.x + 20, c3.y + 42, colW - 40, 24), "Hardware in This Theater", subTitleStyle);
-            GUI.Label(new Rect(c3.x + 20, c3.y + 76, colW - 40, cardH - 96),
+            GUI.Label(new Rect(c3.x + 18, c3.y + 16, colW - 36, 20), "03  /  MULTI-DOMAIN ASSETS", kickerStyle);
+            GUI.Label(new Rect(c3.x + 18, c3.y + 38, colW - 36, 24), "Hardware in This Theater", subTitleStyle);
+            GUI.Label(new Rect(c3.x + 18, c3.y + 70, colW - 36, cardH - 86),
                 "DIVE-XL (Harbor Quay)\nExtra-large autonomous submarine moored under the gantry crane.\n\n" +
                 "WISP PATROL VESSEL (Offshore)\n14 m coastal craft with passive 360° infrared turret.\n\n" +
                 "DIVE-LD & SEABED SENTRY (Underwater)\nAutonomous UUV & seafloor acoustic node guarding the subsea cable.\n\n" +
                 "MARITIME SENTRY, PULSAR & ROADRUNNER (Hilltop FOB)\nSolar tower, RF jammer, and twin-turbojet VTOL interceptor Nest.\n\n" +
                 "HOSTILE THREATS\nBarb fast attack USVs, Lamprey midget sub, Kestrel drones, and Spear missiles.", bodyStyle);
 
-            if (SleekButton(new Rect(pad, h - 70, 230, 36), "LAUNCH LIVE OPERATIONS", false, true)) StartLiveOps();
-            if (SleekButton(new Rect(pad + 246, h - 70, 230, 36), "START GUIDED DEMO")) StartGuidedDemo(0);
+            if (SleekButton(new Rect(pad, h - 56, 236, 38), "LAUNCH LIVE OPERATIONS", false, true)) StartLiveOps();
+            if (SleekButton(new Rect(pad + 252, h - 56, 236, 38), "START GUIDED DEMO")) StartGuidedDemo(0);
         }
 
         void DrawGuidedDemo()
         {
-            float w = Screen.width, h = Screen.height;
+            float w = uiW, h = uiH;
+            Rect fs = FullScreenUiRect();
             var ch = DemoChapters[demoSlide];
 
-            GUI.DrawTexture(new Rect(0, h - 225f, w, 225f), bottomGradTex);
+            GUI.DrawTexture(new Rect(fs.x, h - 220f, fs.width, fs.yMax - (h - 220f)), bottomGradTex);
 
             // Minimal top-left Menu pill & top-right progress indicator
-            if (SleekButton(new Rect(20, 16, 118, 28), "ESC · MENU")) { EnterMainMenu(); return; }
-            GUI.Label(new Rect(w - 260, 20, 240, 20), $"GUIDED LEARNING  ·  0{demoSlide + 1} / 0{DemoChapters.Length}", monoStyle);
+            if (SleekButton(new Rect(18, 14, 118, 32), "MENU")) { EnterMainMenu(); return; }
+            GUI.Label(new Rect(w - 260, 18, 244, 20), $"GUIDED LEARNING  ·  0{demoSlide + 1} / 0{DemoChapters.Length}", monoStyle);
 
             // Clean bottom-left documentary briefing card
-            float lx = 44f, ly = h - 166f;
+            float lx = 36f, ly = h - 160f;
+            float maxTextW = Max(480f, w - 530f);
             RectFill(new Rect(lx, ly, 36, 3), AccentOrange);
             GUI.Label(new Rect(lx + 46, ly - 6, 360, 18), ch.kicker, kickerStyle);
-            GUI.Label(new Rect(lx, ly + 16, 560, 32), ch.title, sectionTitleStyle);
-            GUI.Label(new Rect(lx, ly + 50, 660, 24), ch.summary, subTitleStyle);
-            GUI.Label(new Rect(lx, ly + 74, 680, 40), ch.detail, bodyStyle);
+            GUI.Label(new Rect(lx, ly + 16, maxTextW, 32), ch.title, sectionTitleStyle);
+            GUI.Label(new Rect(lx, ly + 50, maxTextW, 24), ch.summary, subTitleStyle);
+            GUI.Label(new Rect(lx, ly + 74, maxTextW, 40), ch.detail, bodyStyle);
 
             // Progress bar along bottom edge
             float prog = Clamp01(demoTimer / 12f);
-            RectFill(new Rect(lx, h - 36f, 680f, 3f), new Color(1, 1, 1, 0.18f));
-            RectFill(new Rect(lx, h - 36f, 680f * prog, 3f), AccentOrange);
+            RectFill(new Rect(lx, h - 32f, maxTextW, 3f), new Color(1, 1, 1, 0.18f));
+            RectFill(new Rect(lx, h - 32f, maxTextW * prog, 3f), AccentOrange);
 
             // Clean bottom-right playback & interactive takeover buttons
-            float rx = w - 472f, ry = h - 62f;
-            if (SleekButton(new Rect(rx, ry, 76, 30), "PREV")) ApplyDemoChapter(demoSlide - 1);
-            if (SleekButton(new Rect(rx + 84, ry, 86, 30), demoPaused ? "RESUME" : "PAUSE", demoPaused)) demoPaused = !demoPaused;
-            if (SleekButton(new Rect(rx + 178, ry, 76, 30), "NEXT")) ApplyDemoChapter(demoSlide + 1);
-            if (SleekButton(new Rect(rx + 266, ry, 178, 30), "TAKE CONTROL (PLAY)", false, true))
+            float rx = w - 468f, ry = h - 58f;
+            if (SleekButton(new Rect(rx, ry, 76, 34), "PREV")) ApplyDemoChapter(demoSlide - 1);
+            if (SleekButton(new Rect(rx + 84, ry, 86, 34), demoPaused ? "RESUME" : "PAUSE", demoPaused)) demoPaused = !demoPaused;
+            if (SleekButton(new Rect(rx + 178, ry, 76, 34), "NEXT")) ApplyDemoChapter(demoSlide + 1);
+            if (SleekButton(new Rect(rx + 264, ry, 184, 34), "TAKE CONTROL (PLAY)", false, true))
             {
                 mode = AppMode.LiveOps;
                 demoPaused = false;
@@ -998,7 +1073,8 @@ namespace Dustfall.Littoral
 
         void DrawLiveOpsHud()
         {
-            float w = Screen.width, h = Screen.height;
+            float w = uiW, h = uiH;
+            Rect fs = FullScreenUiRect();
 
             // FLIR Thermal Center Reticle
             if (optics != OpticsMode.EO)
@@ -1013,111 +1089,115 @@ namespace Dustfall.Littoral
                     $"SENSOR: {OpticsNames[(int)optics]}   ALT: {mainCam.transform.position.y:F1}m", monoStyle);
             }
 
-            // Sleek Dark-Obsidian Top Command Bar
-            RectFill(new Rect(0, 0, w, 44), PanelObsidian);
-            RectFill(new Rect(0, 43, w, 1), BorderHairline);
+            // Sleek Dark-Obsidian Top Command Bar (bleeds edge-to-edge behind notch)
+            RectFill(new Rect(fs.x, fs.y, fs.width, 46 - fs.y), PanelObsidian);
+            RectFill(new Rect(fs.x, 45, fs.width, 1), BorderHairline);
 
-            if (SleekButton(new Rect(10, 8, 86, 28), "ESC MENU")) { EnterMainMenu(); return; }
+            if (SleekButton(new Rect(10, 8, 84, 30), "MENU")) { EnterMainMenu(); return; }
 
-            float bx = 104f;
+            float bx = 100f;
             for (int i = 0; i < RigNames.Length; i++)
             {
                 bool on = activeRig == (CameraRig)i && !freeFlight && !sim.manualHelm;
-                if (SleekButton(new Rect(bx, 8, 108, 28), RigNames[i], on))
+                if (SleekButton(new Rect(bx, 8, 96, 30), RigNames[i], on))
                 {
                     sim.SetManualHelm(false);
                     SelectRig((CameraRig)i);
                 }
-                bx += 112f;
+                bx += 100f;
             }
 
-            if (SleekButton(new Rect(bx + 4, 8, 92, 28), sim.manualHelm ? "G: HELM ON" : "G: HELM", sim.manualHelm, sim.manualHelm))
+            if (SleekButton(new Rect(bx + 4, 8, 86, 30), sim.manualHelm ? "HELM ON" : "G: HELM", sim.manualHelm, sim.manualHelm))
             {
                 bool next = !sim.manualHelm;
                 sim.SetManualHelm(next);
                 if (next) { activeRig = CameraRig.WispPatrolDeck; freeFlight = false; helmLookYaw = 0f; }
             }
 
-            if (SleekButton(new Rect(w - 422, 8, 118, 28), "T: " + WeatherNames[(int)weather]))
+            if (SleekButton(new Rect(w - 396, 8, 112, 30), "T: " + WeatherNames[(int)weather]))
             {
                 weather = (WeatherPreset)(((int)weather + 1) % 4);
                 ApplyWeatherAndOptics();
             }
-            if (SleekButton(new Rect(w - 298, 8, 102, 28), "N: " + OpticsNames[(int)optics], optics != OpticsMode.EO))
+            if (SleekButton(new Rect(w - 278, 8, 98, 30), "N: " + OpticsNames[(int)optics], optics != OpticsMode.EO))
             {
                 optics = (OpticsMode)(((int)optics + 1) % 3);
                 ApplyWeatherAndOptics();
             }
-            if (SleekButton(new Rect(w - 190, 8, 86, 28), freeFlight ? "F: FREE" : "F: ORBIT", freeFlight))
+            if (SleekButton(new Rect(w - 174, 8, 82, 30), freeFlight ? "F: FREE" : "F: ORBIT", freeFlight))
             {
                 freeFlight = !freeFlight;
                 if (freeFlight && mainCam != null) { freePos = mainCam.transform.position; freeEuler = mainCam.transform.eulerAngles; }
             }
-            if (SleekButton(new Rect(w - 98, 8, 88, 28), "GUIDE")) mode = AppMode.AppGuide;
+            if (SleekButton(new Rect(w - 86, 8, 76, 30), "GUIDE")) mode = AppMode.AppGuide;
 
             // Right-Hand Sleek Lattice Track Details & Tasks Panel
-            float pw = 316f, px = w - pw - 12f, py = 54f, ph = h - 108f;
+            float pw = 316f, px = w - pw - 12f, py = 54f, ph = h - 102f;
             RectFill(new Rect(px, py, pw, ph), PanelObsidian);
             DrawBorder(new Rect(px, py, pw, ph), BorderHairline);
 
-            float y = py + 12f;
-            GUI.Label(new Rect(px + 14, y, 280, 20), $"LATTICE COP   ·   WAVE {sim.wave}", subTitleStyle); y += 22f;
-            GUI.Label(new Rect(px + 14, y, 290, 18), $"BASE {sim.baseIntegrity}%   ·   CP {sim.commandPoints}   ·   DEFEATED {sim.threatsDefeated}", monoStyle); y += 24f;
+            float y = py + 10f;
+            GUI.Label(new Rect(px + 14, y, 280, 20), $"LATTICE COP   ·   WAVE {sim.wave}", subTitleStyle); y += 21f;
+            GUI.Label(new Rect(px + 14, y, 290, 18), $"BASE {sim.baseIntegrity}%   ·   CP {sim.commandPoints}   ·   DEFEATED {sim.threatsDefeated}", monoStyle); y += 22f;
 
-            if (SleekButton(new Rect(px + 12, y, 292, 26), sim.autoEngageRoe ? "ROE: AUTO-ENGAGE HOSTILES" : "ROE: HUMAN AUTHORIZATION", sim.autoEngageRoe))
+            if (SleekButton(new Rect(px + 12, y, 292, 28), sim.autoEngageRoe ? "ROE: AUTO-ENGAGE HOSTILES" : "ROE: HUMAN AUTHORIZATION", sim.autoEngageRoe))
                 sim.autoEngageRoe = !sim.autoEngageRoe;
             y += 34f;
 
-            GUI.Label(new Rect(px + 14, y, 280, 18), $"FUSED TRACKS ({sim.tracks.Count})", monoStyle); y += 20f;
-            for (int i = 0; i < sim.tracks.Count && i < 6; i++)
+            int maxTracks = Clamp(FloorToInt((ph - 310f) / 46f), 2, 6);
+            GUI.Label(new Rect(px + 14, y, 280, 18), $"FUSED TRACKS ({sim.tracks.Count})", monoStyle); y += 19f;
+            for (int i = 0; i < sim.tracks.Count && i < maxTracks; i++)
             {
                 var trk = sim.tracks[i];
                 bool sel = i == selectedTrackIdx;
-                Rect rowR = new Rect(px + 12, y, pw - 24, 44);
+                Rect rowR = new Rect(px + 12, y, pw - 24, 42);
                 RectFill(rowR, sel ? new Color(0.14f, 0.21f, 0.28f, 0.92f) : new Color(0.06f, 0.085f, 0.115f, 0.78f));
                 DrawBorder(rowR, sel ? AccentOrange : new Color(0.24f, 0.32f, 0.40f, 0.35f));
                 Color dot = trk.state == TrackState.Hostile ? new Color(0.95f, 0.24f, 0.20f) : new Color(0.95f, 0.76f, 0.22f);
-                RectFill(new Rect(rowR.x + 6, rowR.y + 8, 4, 28), dot);
+                RectFill(new Rect(rowR.x + 6, rowR.y + 7, 4, 28), dot);
                 if (GUI.Button(rowR, "", GUIStyle.none)) selectedTrackIdx = i;
 
-                GUI.Label(new Rect(rowR.x + 16, rowR.y + 4, 210, 18), $"{trk.trackId}  ·  {trk.entity.displayName.ToUpperInvariant()}", btnTextStyle);
-                GUI.Label(new Rect(rowR.x + 16, rowR.y + 23, 265, 18), $"{trk.entity.classification}  ({RoundToInt(trk.confidence * 100)}%)", bodyStyle);
-                y += 49f;
+                GUI.Label(new Rect(rowR.x + 16, rowR.y + 3, 210, 18), $"{trk.trackId}  ·  {trk.entity.displayName.ToUpperInvariant()}", btnTextStyle);
+                GUI.Label(new Rect(rowR.x + 16, rowR.y + 21, 265, 18), $"{trk.entity.classification}  ({RoundToInt(trk.confidence * 100)}%)", bodyStyle);
+                y += 46f;
             }
 
             if (sim.tracks.Count > 0)
             {
                 selectedTrackIdx = Clamp(selectedTrackIdx, 0, sim.tracks.Count - 1);
                 var sel = sim.tracks[selectedTrackIdx];
-                y += 6f;
-                RectFill(new Rect(px + 12, y, pw - 24, 1), BorderHairline); y += 10f;
-                GUI.Label(new Rect(px + 14, y, 290, 18), $"TRACK DETAILS  >  {sel.trackId}", monoStyle); y += 18f;
-                GUI.Label(new Rect(px + 14, y, 290, 18), $"STATE: {sel.state.ToString().ToUpperInvariant()}   ·   SRC: {sel.sourceSensor}", bodyStyle); y += 18f;
+                y += 4f;
+                RectFill(new Rect(px + 12, y, pw - 24, 1), BorderHairline); y += 8f;
+                GUI.Label(new Rect(px + 14, y, 290, 18), $"TRACK DETAILS  >  {sel.trackId}", monoStyle); y += 17f;
+                GUI.Label(new Rect(px + 14, y, 290, 18), $"STATE: {sel.state.ToString().ToUpperInvariant()}   ·   SRC: {sel.sourceSensor}", bodyStyle); y += 17f;
                 string ewState = sel.entity.jammed ? "JAMMED (DEGRADED)" : (sel.entity.jammable ? "RF LINK ACTIVE" : "AUTONOMOUS / NO RF");
-                GUI.Label(new Rect(px + 14, y, 290, 18), $"EMITTER: {ewState}", bodyStyle); y += 26f;
+                GUI.Label(new Rect(px + 14, y, 290, 18), $"EMITTER: {ewState}", bodyStyle); y += 24f;
 
-                if (SleekButton(new Rect(px + 12, y, 138, 30), "J: JAM (PULSAR)")) sim.IssueJamTask(sel);
-                if (SleekButton(new Rect(px + 158, y, 146, 30), "SPACE: INTERCEPT", false, true)) sim.IssueInterceptTask(sel);
+                if (SleekButton(new Rect(px + 12, y, 138, 32), "J: JAM (PULSAR)")) sim.IssueJamTask(sel);
+                if (SleekButton(new Rect(px + 158, y, 146, 32), "INTERCEPT", false, true)) sim.IssueInterceptTask(sel);
                 y += 38f;
             }
 
-            RectFill(new Rect(px + 12, y, pw - 24, 1), BorderHairline); y += 10f;
-            GUI.Label(new Rect(px + 14, y, 280, 18), "ACTIVE AUTONOMOUS TASKS", monoStyle); y += 20f;
-            int shownTasks = 0;
-            for (int i = 0; i < sim.tasks.Count && shownTasks < 4; i++)
+            if (y < py + ph - 44f)
             {
-                var t = sim.tasks[i];
-                if (t.status != TaskStatus.Executing) continue;
-                shownTasks++;
-                GUI.Label(new Rect(px + 14, y, 215, 20), $"{t.assetName} · {t.kind} ({t.elapsed:F0}s)", bodyStyle);
-                if (SleekButton(new Rect(px + 234, y - 2, 70, 22), "STOP")) sim.CancelTask(t);
-                y += 26f;
+                RectFill(new Rect(px + 12, y, pw - 24, 1), BorderHairline); y += 8f;
+                GUI.Label(new Rect(px + 14, y, 280, 18), "ACTIVE AUTONOMOUS TASKS", monoStyle); y += 19f;
+                int shownTasks = 0;
+                for (int i = 0; i < sim.tasks.Count && shownTasks < 3 && y < py + ph - 26f; i++)
+                {
+                    var t = sim.tasks[i];
+                    if (t.status != TaskStatus.Executing) continue;
+                    shownTasks++;
+                    GUI.Label(new Rect(px + 14, y, 215, 20), $"{t.assetName} · {t.kind} ({t.elapsed:F0}s)", bodyStyle);
+                    if (SleekButton(new Rect(px + 234, y - 2, 70, 24), "STOP")) sim.CancelTask(t);
+                    y += 26f;
+                }
+                if (shownTasks == 0)
+                    GUI.Label(new Rect(px + 14, y, 280, 18), "Standing by · Autonomous watch active", bodyStyle);
             }
-            if (shownTasks == 0)
-                GUI.Label(new Rect(px + 14, y, 280, 18), "Standing by · Autonomous watch active", bodyStyle);
 
             // Bottom-Left 2D Tactical Radar Minimap
-            DrawTacticalMinimap(new Rect(14, h - 224, 212, 174));
+            DrawTacticalMinimap(new Rect(14, h - 220, 210, 172));
 
             // Optional Reference Photo
             if (showRefPhoto && refPhotoTex != null)
@@ -1129,23 +1209,45 @@ namespace Dustfall.Littoral
                 if (SleekButton(new Rect(pr.x + pr.width - 42, pr.y + pr.height - 22, 36, 18), "X")) showRefPhoto = false;
             }
 
-            // Marine Bridge Telemetry Strip when manually helming
+            // Marine Bridge Telemetry Strip + Touch Helm Controls when manually helming
             if (sim.manualHelm)
             {
-                float mw = 640f;
-                Rect hr = new Rect((w - mw) * 0.5f - 70f, h - 86f, mw, 36f);
+                float mw = 540f;
+                float hx = 236f;
+                Rect hr = new Rect(hx, h - 88f, mw, 40f);
                 RectFill(hr, PanelObsidian); DrawBorder(hr, AccentOrange);
                 int hdg = RoundToInt((sim.helmHeadingDeg + 360f) % 360f);
-                GUI.Label(new Rect(hr.x + 14, hr.y + 9, hr.width - 28, 22),
-                    $"HELM · HDG {hdg:000}° · {sim.BoatKnots:F1} KTS · THR {RoundToInt(sim.helmThrottle * 100)}% · W/S THR · A/D RUDDER · C VIEW",
+                GUI.Label(new Rect(hr.x + 12, hr.y + 11, hr.width - 24, 22),
+                    $"HELM · HDG {hdg:000}° · {sim.BoatKnots:F1} KTS · THR {RoundToInt(sim.helmThrottle * 100)}%",
                     monoStyle);
+
+                float tx = hx + mw + 10f;
+                float ty = h - 92f;
+                if (TouchHoldButton(new Rect(tx, ty, 44, 44), "◀")) touchStr -= 1f;
+                if (TouchHoldButton(new Rect(tx + 48, ty, 44, 44), "▶")) touchStr += 1f;
+                if (TouchHoldButton(new Rect(tx + 98, ty, 52, 44), "▲")) { touchThr += 1f; touchFlank = true; }
+                if (TouchHoldButton(new Rect(tx + 154, ty, 52, 44), "▼")) touchThr -= 1f;
+                if (SleekButton(new Rect(tx + 212, ty, 58, 44), helmFirstPerson ? "3RD" : "1ST")) helmFirstPerson = !helmFirstPerson;
             }
 
-            // Bottom Status Telemetry Strip
-            RectFill(new Rect(0, h - 38, w, 38), PanelObsidian);
-            RectFill(new Rect(0, h - 38, w, 1), BorderHairline);
+            // Bottom Status Telemetry Strip (bleeds edge-to-edge)
+            RectFill(new Rect(fs.x, h - 38, fs.width, fs.yMax - (h - 38)), PanelObsidian);
+            RectFill(new Rect(fs.x, h - 38, fs.width, 1), BorderHairline);
             GUI.Label(new Rect(14, h - 28, w * 0.50f, 22), sim.lastEvent, monoStyle);
-            GUI.Label(new Rect(w - 565, h - 28, 555, 22), "DRAG ORBIT  ·  SCROLL ZOOM  ·  G HELM  ·  P PAUSE  ·  B REF PHOTO  ·  H HIDE", bodyStyle);
+            GUI.Label(new Rect(w - 540, h - 28, 528, 22), "DRAG ORBIT  ·  PINCH/SCROLL ZOOM  ·  HELM  ·  JAM  ·  INTERCEPT", bodyStyle);
+        }
+
+        bool TouchHoldButton(Rect r, string label)
+        {
+            bool pressed = GUI.RepeatButton(r, GUIContent.none, GUIStyle.none);
+            bool hover = r.Contains(Event.current.mousePosition);
+            RectFill(r, pressed ? AccentOrange : (hover ? new Color(0.14f, 0.21f, 0.28f, 0.94f) : PanelObsidian));
+            DrawBorder(r, pressed ? AccentOrange : BorderHairline);
+            var prevCol = btnCenterStyle.normal.textColor;
+            btnCenterStyle.normal.textColor = pressed ? new Color(0.05f, 0.06f, 0.08f) : new Color(0.92f, 0.95f, 0.98f);
+            GUI.Label(r, label, btnCenterStyle);
+            btnCenterStyle.normal.textColor = prevCol;
+            return pressed;
         }
 
         void DrawTacticalMinimap(Rect r)

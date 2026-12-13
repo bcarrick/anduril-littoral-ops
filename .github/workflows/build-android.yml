@@ -1,0 +1,70 @@
+name: Build Android APK & Deploy to Firebase
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build Android APK (Unity 6 -> Firebase App Tester)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library (Android)
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-Android-
+
+      - name: Build Android APK via GameCI (Unity 6000.3.29f1)
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+        with:
+          projectPath: .
+          customImage: unityci/editor:ubuntu-6000.3.29f1-android-4
+          targetPlatform: Android
+          buildMethod: AndroidBuild.BuildApk
+          buildsPath: Builds
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LittoralOps-Android-APK
+          path: Builds/LittoralOps.apk
+          retention-days: 14
+
+      - name: Deploy APK to Firebase App Distribution (App Tester)
+        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' || secrets.FIREBASE_TOKEN != '' }}
+        env:
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > /tmp/firebase-sa.json
+            export GOOGLE_APPLICATION_CREDENTIALS=/tmp/firebase-sa.json
+          fi
+          npx -y firebase-tools@latest appdistribution:distribute "Builds/LittoralOps.apk" \
+            --app "1:663414924167:android:afbc506855ff3d8812e922" \
+            --project "prime-prototypes-2026" \
+            --testers "brett.carrick@gmail.com" \
+            --release-notes "GitHub Actions build (${GITHUB_SHA::7})" \
+            --non-interactive
+          rm -f /tmp/firebase-sa.json

@@ -21,8 +21,11 @@ namespace Dustfall
         void SetupGui()
         {
             hero=Resources.Load<Texture2D>("Dustfall");
-            menu=Font.CreateDynamicFontFromOSFont(new[]{"Helvetica Neue","Arial"},32);
-            mono=Font.CreateDynamicFontFromOSFont(new[]{"Menlo","Monaco"},24);
+            var installed=new HashSet<string>(Font.GetOSInstalledFontNames(),StringComparer.OrdinalIgnoreCase);
+            var uiNames=new[]{"Helvetica Neue","Roboto","Noto Sans","Droid Sans","Arial"}.Where(installed.Contains).ToArray();
+            var monoNames=new[]{"Menlo","Monaco","Roboto Mono","Droid Sans Mono","DejaVu Sans Mono","Roboto"}.Where(installed.Contains).ToArray();
+            menu=uiNames.Length>0?Font.CreateDynamicFontFromOSFont(uiNames,32):Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            mono=monoNames.Length>0?Font.CreateDynamicFontFromOSFont(monoNames,24):Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             label=new GUIStyle{clipping=TextClipping.Overflow,richText=false,wordWrap=false};
             edit=new GUIStyle{font=menu,alignment=TextAnchor.MiddleLeft,fontStyle=FontStyle.Bold,clipping=TextClipping.Clip,padding=new RectOffset(13,13,0,0)};
             edit.normal.textColor=edit.focused.textColor=White;
