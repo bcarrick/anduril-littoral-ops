@@ -10,3 +10,6 @@
 .DS_Store
 .vs/
 .idea/
+Assets/google-services.json
+Assets/google-services.json.meta
+firebase-debug.log

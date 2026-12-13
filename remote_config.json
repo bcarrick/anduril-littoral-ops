@@ -1,0 +1,40 @@
+{
+  "conditions": [],
+  "parameters": {
+    "littoral_default_weather": {
+      "defaultValue": {
+        "value": "StormDusk"
+      },
+      "description": "Default weather preset on launch (StormDusk, OvercastPacific, GoldenHourSquall, NightOps)",
+      "valueType": "STRING"
+    },
+    "littoral_sea_state_multiplier": {
+      "defaultValue": {
+        "value": "1.25"
+      },
+      "description": "Global ocean Gerstner wave height multiplier",
+      "valueType": "NUMBER"
+    },
+    "littoral_wave_spawn_interval_sec": {
+      "defaultValue": {
+        "value": "11"
+      },
+      "description": "Seconds between escalating littoral hostile threat wave spawns",
+      "valueType": "NUMBER"
+    },
+    "littoral_auto_engage_roe_default": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "Whether Lattice AuthorizationGate starts in Auto-Engage ROE mode",
+      "valueType": "BOOLEAN"
+    },
+    "littoral_ai_logic_model": {
+      "defaultValue": {
+        "value": "gemini-2.5-flash"
+      },
+      "description": "Remote-configurable Gemini model name for Firebase AI Logic tactical advisor",
+      "valueType": "STRING"
+    }
+  }
+}
