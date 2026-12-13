@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using static UnityEngine.Mathf;
@@ -67,6 +68,11 @@ namespace Dustfall.Littoral
         float uiSafeX, uiSafeTopGui;
         float touchThr, touchStr;
         bool touchFlank;
+        bool isPhone, isTV, hasGamepad;
+        bool phoneCopOpen;
+        int phoneGuideTab;
+        int menuFocusIdx;
+        float navRepeatTimer;
 
         // Automated verification screenshot runner (-littoralVerify <dir>)
         bool verifying;
@@ -448,13 +454,17 @@ namespace Dustfall.Littoral
             float dt = paused ? 0f : Min(Time.deltaTime, 0.05f);
             if (mode == AppMode.LiveOps && sim.manualHelm && !paused)
             {
+                var gp = Gamepad.current;
+                float gpThr = gp != null ? (gp.rightTrigger.ReadValue() - gp.leftTrigger.ReadValue() + (Abs(gp.leftStick.y.ReadValue()) > 0.18f ? gp.leftStick.y.ReadValue() : 0f)) : 0f;
+                float gpStr = gp != null && Abs(gp.leftStick.x.ReadValue()) > 0.15f ? gp.leftStick.x.ReadValue() : 0f;
+                bool gpFlank = gp != null && (gp.rightTrigger.ReadValue() > 0.85f || gp.leftStickButton.isPressed);
                 float thr = (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1f : 0f)
                           - (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow) ? 1f : 0f)
-                          + touchThr;
+                          + touchThr + gpThr;
                 float str = (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1f : 0f)
                           - (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f)
-                          + touchStr;
-                bool flank = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || touchFlank;
+                          + touchStr + gpStr;
+                bool flank = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || touchFlank || gpFlank;
                 sim.StepHelmInputs(dt, Clamp(thr, -1f, 1f), Clamp(str, -1f, 1f), flank);
             }
             touchThr = 0f; touchStr = 0f; touchFlank = false;
@@ -478,7 +488,39 @@ namespace Dustfall.Littoral
 
         void HandleInputs()
         {
-            if (Input.GetKeyDown(KeyCode.Escape))
+            var gp = Gamepad.current;
+            hasGamepad = gp != null;
+            if (navRepeatTimer > 0f) navRepeatTimer -= Time.unscaledDeltaTime;
+
+            bool gpBack = gp != null && (gp.buttonEast.wasPressedThisFrame || gp.startButton.wasPressedThisFrame);
+            bool gpConfirm = gp != null && gp.buttonSouth.wasPressedThisFrame;
+            bool gpWest = gp != null && gp.buttonWest.wasPressedThisFrame;
+            bool gpNorth = gp != null && gp.buttonNorth.wasPressedThisFrame;
+            bool gpL1 = gp != null && gp.leftShoulder.wasPressedThisFrame;
+            bool gpR1 = gp != null && gp.rightShoulder.wasPressedThisFrame;
+            bool gpR3 = gp != null && gp.rightStickButton.wasPressedThisFrame;
+
+            int navY = 0, navX = 0;
+            if (gp != null)
+            {
+                if (gp.dpad.up.wasPressedThisFrame) navY = -1;
+                else if (gp.dpad.down.wasPressedThisFrame) navY = 1;
+                else if (navRepeatTimer <= 0f && Abs(gp.leftStick.y.ReadValue()) > 0.55f)
+                {
+                    navY = gp.leftStick.y.ReadValue() > 0f ? -1 : 1;
+                    navRepeatTimer = 0.24f;
+                }
+
+                if (gp.dpad.left.wasPressedThisFrame) navX = -1;
+                else if (gp.dpad.right.wasPressedThisFrame) navX = 1;
+                else if (mode != AppMode.LiveOps && navRepeatTimer <= 0f && Abs(gp.leftStick.x.ReadValue()) > 0.55f)
+                {
+                    navX = gp.leftStick.x.ReadValue() > 0f ? 1 : -1;
+                    navRepeatTimer = 0.24f;
+                }
+            }
+
+            if (Input.GetKeyDown(KeyCode.Escape) || gpBack)
             {
                 if (mode != AppMode.MainMenu) EnterMainMenu();
                 return;
@@ -486,18 +528,41 @@ namespace Dustfall.Littoral
             if (Input.GetKeyDown(KeyCode.M) && audioSys != null)
                 audioSys.muted = !audioSys.muted;
 
-            if (mode == AppMode.MainMenu || mode == AppMode.AppGuide) return;
+            if (mode == AppMode.MainMenu)
+            {
+                if (Input.GetKeyDown(KeyCode.DownArrow) || navY > 0) menuFocusIdx = (menuFocusIdx + 1) % 4;
+                if (Input.GetKeyDown(KeyCode.UpArrow) || navY < 0) menuFocusIdx = (menuFocusIdx + 3) % 4;
+                if (gpL1) { weather = (WeatherPreset)(((int)weather + 3) % 4); ApplyWeatherAndOptics(); }
+                if (gpR1) { weather = (WeatherPreset)(((int)weather + 1) % 4); ApplyWeatherAndOptics(); }
+                if (Input.GetKeyDown(KeyCode.Return) || gpConfirm)
+                {
+                    if (menuFocusIdx == 0) StartLiveOps();
+                    else if (menuFocusIdx == 1) StartGuidedDemo(0);
+                    else if (menuFocusIdx == 2) mode = AppMode.AppGuide;
+                    else onSwitchToLegacy?.Invoke();
+                }
+                return;
+            }
+
+            if (mode == AppMode.AppGuide)
+            {
+                if (navX != 0) phoneGuideTab = (phoneGuideTab + navX + 3) % 3;
+                if (gpConfirm) StartLiveOps();
+                else if (gpNorth) StartGuidedDemo(0);
+                return;
+            }
 
             if (mode == AppMode.GuidedDemo)
             {
-                if (Input.GetKeyDown(KeyCode.RightArrow)) ApplyDemoChapter(demoSlide + 1);
-                if (Input.GetKeyDown(KeyCode.LeftArrow))  ApplyDemoChapter(demoSlide - 1);
-                if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.P)) demoPaused = !demoPaused;
+                if (Input.GetKeyDown(KeyCode.RightArrow) || gpR1 || navX > 0) ApplyDemoChapter(demoSlide + 1);
+                if (Input.GetKeyDown(KeyCode.LeftArrow) || gpL1 || navX < 0)  ApplyDemoChapter(demoSlide - 1);
+                if (Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.P) || gpWest) demoPaused = !demoPaused;
+                if (gpConfirm) { mode = AppMode.LiveOps; demoPaused = false; }
                 if (Input.GetKeyDown(KeyCode.H)) hideHud = !hideHud;
                 return;
             }
 
-            // Live Operations interactive controls
+            // Live Operations interactive controls (Keyboard + PS4/Xbox/MFi Gamepad)
             if (Input.GetKeyDown(KeyCode.Alpha1)) { sim.SetManualHelm(false); SelectRig(CameraRig.WispPatrolDeck); }
             if (Input.GetKeyDown(KeyCode.Alpha2)) { sim.SetManualHelm(false); SelectRig(CameraRig.HarborDiveXL); }
             if (Input.GetKeyDown(KeyCode.Alpha3)) { sim.SetManualHelm(false); SelectRig(CameraRig.SubseaCanyon); }
@@ -505,24 +570,30 @@ namespace Dustfall.Littoral
             if (Input.GetKeyDown(KeyCode.Alpha5)) { sim.SetManualHelm(false); SelectRig(CameraRig.GhostXGimbal); }
             if (Input.GetKeyDown(KeyCode.Alpha6)) { sim.SetManualHelm(false); SelectRig(CameraRig.TacticalCOP); }
 
-            if (Input.GetKeyDown(KeyCode.G))
+            if (gpL1) { sim.SetManualHelm(false); SelectRig((CameraRig)(((int)activeRig + 5) % 6)); }
+            if (gpR1) { sim.SetManualHelm(false); SelectRig((CameraRig)(((int)activeRig + 1) % 6)); }
+
+            if (Input.GetKeyDown(KeyCode.G) || gpNorth)
             {
                 bool next = !sim.manualHelm;
                 sim.SetManualHelm(next);
                 if (next) { activeRig = CameraRig.WispPatrolDeck; freeFlight = false; helmLookYaw = 0f; }
             }
-            if (Input.GetKeyDown(KeyCode.C) && sim.manualHelm) helmFirstPerson = !helmFirstPerson;
+            if ((Input.GetKeyDown(KeyCode.C) || gpR3) && sim.manualHelm) helmFirstPerson = !helmFirstPerson;
 
-            if (Input.GetKeyDown(KeyCode.T))
+            if (Input.GetKeyDown(KeyCode.T) || navX < 0)
             {
                 weather = (WeatherPreset)(((int)weather + 1) % 4);
                 ApplyWeatherAndOptics();
             }
-            if (Input.GetKeyDown(KeyCode.N))
+            if (Input.GetKeyDown(KeyCode.N) || navX > 0)
             {
                 optics = (OpticsMode)(((int)optics + 1) % 3);
                 ApplyWeatherAndOptics();
             }
+            if (navY != 0 && sim.tracks.Count > 0)
+                selectedTrackIdx = (selectedTrackIdx + navY + sim.tracks.Count) % sim.tracks.Count;
+
             if (Input.GetKeyDown(KeyCode.P)) paused = !paused;
             if (Input.GetKeyDown(KeyCode.H)) hideHud = !hideHud;
             if (Input.GetKeyDown(KeyCode.R)) SelectRig(activeRig);
@@ -534,9 +605,9 @@ namespace Dustfall.Littoral
             if (Input.GetKeyDown(KeyCode.B) || Input.GetKeyDown(KeyCode.V)) ToggleReferencePhoto();
             if (Input.GetKeyDown(KeyCode.L)) onSwitchToLegacy?.Invoke();
 
-            if (Input.GetKeyDown(KeyCode.Space) && sim.tracks.Count > 0)
+            if ((Input.GetKeyDown(KeyCode.Space) || gpConfirm) && sim.tracks.Count > 0)
                 sim.IssueInterceptTask(sim.tracks[Clamp(selectedTrackIdx, 0, sim.tracks.Count - 1)]);
-            if (Input.GetKeyDown(KeyCode.J) && sim.tracks.Count > 0)
+            if ((Input.GetKeyDown(KeyCode.J) || gpWest) && sim.tracks.Count > 0)
                 sim.IssueJamTask(sim.tracks[Clamp(selectedTrackIdx, 0, sim.tracks.Count - 1)]);
         }
 
@@ -561,8 +632,10 @@ namespace Dustfall.Littoral
             Vector2 pointer = Input.touchCount > 0 ? Input.GetTouch(0).position : (Vector2)Input.mousePosition;
             float ptrUiX = (pointer.x - uiSafeX) / uiScale;
             float ptrUiY = ((Screen.height - pointer.y) - uiSafeTopGui) / uiScale;
-            bool overUi = (mode == AppMode.LiveOps && (ptrUiX > uiW - 335f || ptrUiY < 50f || ptrUiY > uiH - (sim.manualHelm ? 120f : 44f)))
-                       || (mode == AppMode.GuidedDemo && (ptrUiY > uiH - 180f || ptrUiY < 52f));
+            bool copOpen = !isPhone || phoneCopOpen;
+            float copW = isPhone ? 290f : 335f;
+            bool overUi = (mode == AppMode.LiveOps && ((copOpen && ptrUiX > uiW - copW) || ptrUiY < (isPhone ? 58f : 50f) || ptrUiY > uiH - (sim.manualHelm ? 120f : 44f)))
+                       || (mode == AppMode.GuidedDemo && (ptrUiY > uiH - (isPhone ? 155f : 180f) || ptrUiY < 54f));
 
             Vector2 delta = Vector2.zero;
             if (Input.touchCount == 2)
@@ -581,10 +654,10 @@ namespace Dustfall.Littoral
             }
             else if (Input.touchCount == 1)
             {
-                Touch t = Input.GetTouch(0);
-                if (t.phase == TouchPhase.Began && !overUi) dragging = true;
-                else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) dragging = false;
-                if (dragging && t.phase == TouchPhase.Moved)
+                UnityEngine.Touch t = Input.GetTouch(0);
+                if (t.phase == UnityEngine.TouchPhase.Began && !overUi) dragging = true;
+                else if (t.phase == UnityEngine.TouchPhase.Ended || t.phase == UnityEngine.TouchPhase.Canceled) dragging = false;
+                if (dragging && t.phase == UnityEngine.TouchPhase.Moved)
                     delta = t.deltaPosition / Max(0.75f, uiScale);
             }
             else
@@ -633,6 +706,30 @@ namespace Dustfall.Littoral
                     mainCam.transform.LookAt(lookAt, Vector3.up);
                 }
                 return;
+            }
+
+            var gp = Gamepad.current;
+            if (gp != null)
+            {
+                Vector2 rs = gp.rightStick.ReadValue();
+                if (rs.sqrMagnitude > 0.02f)
+                {
+                    orbitYaw += rs.x * 110f * dt;
+                    orbitPitch = Clamp(orbitPitch - rs.y * 75f * dt, -35f, 82f);
+                    if (sim.manualHelm) helmLookYaw = Clamp(helmLookYaw + rs.x * 95f * dt, -110f, 110f);
+                }
+                if (!sim.manualHelm)
+                {
+                    Vector2 ls = gp.leftStick.ReadValue();
+                    if (ls.sqrMagnitude > 0.04f)
+                    {
+                        orbitYaw += ls.x * 85f * dt;
+                        orbitPitch = Clamp(orbitPitch - ls.y * 55f * dt, -35f, 82f);
+                    }
+                    float zoomTrig = gp.rightTrigger.ReadValue() - gp.leftTrigger.ReadValue();
+                    if (Abs(zoomTrig) > 0.05f)
+                        orbitDist = Clamp(orbitDist * (1f - zoomTrig * 1.15f * dt), 4.5f, 340f);
+                }
             }
 
             orbitYaw += delta.x * 0.28f;
@@ -790,9 +887,28 @@ namespace Dustfall.Littoral
 
         void UpdateUiMetrics()
         {
+            isTV = Application.platform == RuntimePlatform.tvOS;
+            isPhone = Application.isMobilePlatform && !isTV;
+
             Rect safe = Screen.safeArea;
             if (safe.width < 100f || safe.height < 100f) safe = new Rect(0f, 0f, Screen.width, Screen.height);
-            uiScale = Clamp(Min(safe.width / 1380f, safe.height / 760f), 0.25f, 4f);
+
+            // Add 4% TV overscan safe inset on Apple TV so UI never clips TV bezels
+            if (isTV)
+            {
+                float mx = Screen.width * 0.04f;
+                float my = Screen.height * 0.04f;
+                safe = new Rect(mx, my, Screen.width - mx * 2f, Screen.height - my * 2f);
+            }
+
+            // Device-specific virtual canvas:
+            // - Phone (Android/iOS): 840x440 (big readable text & thumb targets)
+            // - Apple TV (10-foot):  1000x562 (large living-room typography & focus cards)
+            // - Desktop (Mac/PC):    1380x760 (full tactical workstation layout)
+            float refW = isPhone ? 840f : (isTV ? 1000f : 1380f);
+            float refH = isPhone ? 440f : (isTV ? 562f : 760f);
+
+            uiScale = Clamp(Min(safe.width / refW, safe.height / refH), 0.25f, 5f);
             uiSafeX = safe.x;
             uiSafeTopGui = Screen.height - (safe.y + safe.height);
             uiW = safe.width / uiScale;
@@ -881,20 +997,28 @@ namespace Dustfall.Littoral
             return GUI.Button(r, GUIContent.none, GUIStyle.none);
         }
 
-        bool MenuCard(Rect r, string tag, string title, string desc, bool primary = false)
+        bool MenuCard(Rect r, string tag, string title, string desc, bool primary = false, bool focused = false)
         {
-            bool hover = r.Contains(Event.current.mousePosition);
-            Color bg = primary
-                ? (hover ? new Color(0.16f, 0.12f, 0.09f, 0.94f) : new Color(0.09f, 0.08f, 0.08f, 0.90f))
-                : (hover ? new Color(0.09f, 0.13f, 0.18f, 0.92f) : new Color(0.045f, 0.062f, 0.085f, 0.84f));
+            bool hover = r.Contains(Event.current.mousePosition) || focused;
+            Color bg = focused
+                ? new Color(0.20f, 0.14f, 0.09f, 0.96f)
+                : primary
+                    ? (hover ? new Color(0.16f, 0.12f, 0.09f, 0.94f) : new Color(0.09f, 0.08f, 0.08f, 0.90f))
+                    : (hover ? new Color(0.09f, 0.13f, 0.18f, 0.92f) : new Color(0.045f, 0.062f, 0.085f, 0.84f));
 
             RectFill(r, bg);
-            DrawBorder(r, primary || hover ? AccentOrange : BorderHairline);
-            RectFill(new Rect(r.x, r.y, primary ? 4 : 3, r.height), primary || hover ? AccentOrange : new Color(0.32f, 0.50f, 0.64f, 0.75f));
+            DrawBorder(r, focused || primary || hover ? AccentOrange : BorderHairline);
+            if (focused)
+            {
+                RectFill(new Rect(r.x, r.y, r.width, 2), AccentOrange);
+                RectFill(new Rect(r.x, r.yMax - 2, r.width, 2), AccentOrange);
+            }
+            RectFill(new Rect(r.x, r.y, focused ? 6 : (primary ? 4 : 3), r.height), focused || primary || hover ? AccentOrange : new Color(0.32f, 0.50f, 0.64f, 0.75f));
 
-            GUI.Label(new Rect(r.x + 18, r.y + 11, r.width - 36, 16), tag, primary ? kickerStyle : monoStyle);
-            GUI.Label(new Rect(r.x + 18, r.y + 28, r.width - 36, 24), title, subTitleStyle);
-            GUI.Label(new Rect(r.x + 18, r.y + 52, r.width - 30, 34), desc, bodyStyle);
+            string displayTitle = focused ? "▶  " + title : title;
+            GUI.Label(new Rect(r.x + 16, r.y + 8, r.width - 28, 16), tag, focused || primary ? kickerStyle : monoStyle);
+            GUI.Label(new Rect(r.x + 16, r.y + 24, r.width - 28, 24), displayTitle, subTitleStyle);
+            GUI.Label(new Rect(r.x + 16, r.y + 48, r.width - 24, r.height - 54), desc, bodyStyle);
             return GUI.Button(r, GUIContent.none, GUIStyle.none);
         }
 
@@ -922,115 +1046,190 @@ namespace Dustfall.Littoral
         {
             float w = uiW, h = uiH;
             Rect fs = FullScreenUiRect();
-            GUI.DrawTexture(new Rect(fs.x, fs.y, fs.width * 0.64f, fs.height), leftGradTex);
+            GUI.DrawTexture(new Rect(fs.x, fs.y, fs.width * (isPhone ? 0.88f : 0.68f), fs.height), leftGradTex);
 
-            float lx = 48f;
-            float top = 36f;
+            bool showFocus = isTV || hasGamepad;
+
+            if (isPhone)
+            {
+                // Phone-optimized 2x2 big-button layout (large readable text + thumb targets)
+                float pad = 20f;
+                RectFill(new Rect(pad, 18, 36, 3), AccentOrange);
+                GUI.Label(new Rect(pad + 44, 12, w - pad * 2f - 44, 18), "ANDURIL  //  AUTONOMOUS MARITIME SIM", kickerStyle);
+                GUI.Label(new Rect(pad, 30, w - pad * 2f, 44), "LITTORAL OPS", sectionTitleStyle);
+
+                float gap = 12f;
+                float cw = (w - pad * 2f - gap) * 0.5f;
+                float ch = Clamp((h - 140f) * 0.5f, 92f, 128f);
+                float r1 = 80f, r2 = r1 + ch + gap;
+
+                if (MenuCard(new Rect(pad, r1, cw, ch), "LIVE GAMEPLAY", "PLAY LIVE OPERATIONS",
+                    "Command Lattice, jam/intercept threats, or helm the Wisp boat.", true, showFocus && menuFocusIdx == 0))
+                    StartLiveOps();
+                if (MenuCard(new Rect(pad + cw + gap, r1, cw, ch), "WATCH & LEARN", "GUIDED DEMO TOUR",
+                    "Cinematic 6-part tour of Dive-XL, Wisp, Dive-LD, FOB & FLIR.", false, showFocus && menuFocusIdx == 1))
+                    StartGuidedDemo(0);
+                if (MenuCard(new Rect(pad, r2, cw, ch), "ORIENTATION", "HOW TO PLAY & GUIDE",
+                    "Touch controls, optics, camera rigs, and coastal hardware.", false, showFocus && menuFocusIdx == 2))
+                    mode = AppMode.AppGuide;
+                if (MenuCard(new Rect(pad + cw + gap, r2, cw, ch), "ARCHIVE", "12-CHAPTER EXPLORER",
+                    "Original Dustfall Atlas 12-chapter showcase & arcade.", false, showFocus && menuFocusIdx == 3))
+                    onSwitchToLegacy?.Invoke();
+
+                float by = h - 42f;
+                float bw = (w - pad * 2f - 30f) / 4f;
+                for (int i = 0; i < WeatherNames.Length; i++)
+                {
+                    if (SleekButton(new Rect(pad + i * (bw + 10f), by, bw, 32), WeatherNames[i], weather == (WeatherPreset)i))
+                    {
+                        weather = (WeatherPreset)i;
+                        ApplyWeatherAndOptics();
+                    }
+                }
+                return;
+            }
+
+            float lx = isTV ? 32f : 48f;
+            float top = isTV ? 18f : 36f;
             RectFill(new Rect(lx, top, 44, 3), AccentOrange);
-            GUI.Label(new Rect(lx + 56, top - 6, 400, 18), "ANDURIL  //  AUTONOMOUS MARITIME & COASTAL SIM", kickerStyle);
+            GUI.Label(new Rect(lx + 56, top - 6, 440, 18), "ANDURIL  //  AUTONOMOUS MARITIME & COASTAL SIM", kickerStyle);
 
-            GUI.Label(new Rect(lx - 2, top + 20, 520, 54), "LITTORAL OPS", heroTitleStyle);
-            GUI.Label(new Rect(lx, top + 76, 480, 42),
-                "Raw real-world coastal defense theater. Watch guided autonomous demonstrations or take direct tactical and helm command.", bodyStyle);
+            GUI.Label(new Rect(lx - 2, top + 16, 520, 52), "LITTORAL OPS", isTV ? sectionTitleStyle : heroTitleStyle);
+            if (!isTV)
+                GUI.Label(new Rect(lx, top + 74, 480, 42),
+                    "Raw real-world coastal defense theater. Watch guided autonomous demonstrations or take direct tactical and helm command.", bodyStyle);
 
-            float cy = top + 132f;
-            float cw = 480f, ch = 88f;
-            if (MenuCard(new Rect(lx, cy, cw, ch), "INTERACTIVE GAMEPLAY", "PLAY LIVE OPERATIONS",
-                "Command Lattice sensors, jam or intercept multi-domain threats, or take first-person helm of the Wisp boat.", true))
+            float cy = isTV ? top + 64f : top + 132f;
+            float cardW = isTV ? 500f : 480f;
+            float cardH = isTV ? 90f : 88f;
+            float cardGap = isTV ? 10f : 12f;
+
+            if (MenuCard(new Rect(lx, cy, cardW, cardH), "INTERACTIVE GAMEPLAY", "PLAY LIVE OPERATIONS",
+                "Command Lattice sensors, jam or intercept threats, or take first-person helm of the Wisp boat.", true, showFocus && menuFocusIdx == 0))
                 StartLiveOps();
-            cy += ch + 12f;
+            cy += cardH + cardGap;
 
-            if (MenuCard(new Rect(lx, cy, cw, ch), "WATCH & LEARN", "GUIDED DEMO & LEARNING",
-                "Relaxed cinematic tour through Dive-XL, Wisp, Dive-LD underwater, Sentry, Ghost-X, and FLIR thermal optics."))
+            if (MenuCard(new Rect(lx, cy, cardW, cardH), "WATCH & LEARN", "GUIDED DEMO & LEARNING",
+                "Relaxed cinematic tour through Dive-XL, Wisp, Dive-LD underwater, Sentry, Ghost-X, and FLIR.", false, showFocus && menuFocusIdx == 1))
                 StartGuidedDemo(0);
-            cy += ch + 12f;
+            cy += cardH + cardGap;
 
-            if (MenuCard(new Rect(lx, cy, cw, ch), "ORIENTATION", "HOW TO PLAY & APP GUIDE",
-                "Clear breakdown of all modes, controls, camera views, thermal sensors, and autonomous hardware in the theater."))
+            if (MenuCard(new Rect(lx, cy, cardW, cardH), "ORIENTATION", "HOW TO PLAY & APP GUIDE",
+                "Breakdown of modes, controller & keyboard controls, thermal sensors, and autonomous hardware.", false, showFocus && menuFocusIdx == 2))
                 mode = AppMode.AppGuide;
-            cy += ch + 12f;
+            cy += cardH + cardGap;
 
-            if (MenuCard(new Rect(lx, cy, cw, ch), "PRESERVED ARCHIVE", "12-CHAPTER PRODUCT EXPLORER & ARCADE",
-                "Open the original Dustfall Atlas 12-chapter interactive catalog, local reference photo comparison, and flight arcade."))
+            if (MenuCard(new Rect(lx, cy, cardW, cardH), "PRESERVED ARCHIVE", "12-CHAPTER PRODUCT EXPLORER & ARCADE",
+                "Open the original Dustfall Atlas 12-chapter interactive catalog and flight arcade.", false, showFocus && menuFocusIdx == 3))
                 onSwitchToLegacy?.Invoke();
 
-            // Clean bottom atmosphere & quit bar
-            float by = h - 50f;
-            GUI.Label(new Rect(lx, by + 6, 115, 20), "ATMOSPHERE:", monoStyle);
-            float wx = lx + 112f;
+            // Clean bottom atmosphere & controller/quit bar
+            float barY = h - 46f;
+            GUI.Label(new Rect(lx, barY + 6, 112, 20), "ATMOSPHERE:", monoStyle);
+            float wx = lx + 110f;
             for (int i = 0; i < WeatherNames.Length; i++)
             {
-                if (SleekButton(new Rect(wx, by, 108, 30), WeatherNames[i], weather == (WeatherPreset)i))
+                if (SleekButton(new Rect(wx, barY, 108, 30), WeatherNames[i], weather == (WeatherPreset)i))
                 {
                     weather = (WeatherPreset)i;
                     ApplyWeatherAndOptics();
                 }
                 wx += 114f;
             }
-            if (SleekButton(new Rect(w - 110, by, 80, 30), "QUIT")) Application.Quit();
+
+            if (showFocus)
+                GUI.Label(new Rect(w - 390, barY + 6, 370, 22), "D-PAD / STICK: SELECT  ·  ✕: CONFIRM  ·  L1/R1: WEATHER", monoStyle);
+            else
+                if (SleekButton(new Rect(w - 110, barY, 80, 30), "QUIT")) Application.Quit();
 
             // Subtle live scene caption bottom-right
-            GUI.Label(new Rect(w - 380, h - 94, 350, 18), "LIVE REAL-TIME SCENE  ·  NORTH ATLANTIC HARBOR", monoStyle);
-            GUI.Label(new Rect(w - 380, h - 74, 350, 20), "Dive-XL XLAUV moored at floodlit concrete quay", bodyStyle);
+            if (!isTV)
+            {
+                GUI.Label(new Rect(w - 380, h - 94, 350, 18), "LIVE REAL-TIME SCENE  ·  NORTH ATLANTIC HARBOR", monoStyle);
+                GUI.Label(new Rect(w - 380, h - 74, 350, 20), "Dive-XL XLAUV moored at floodlit concrete quay", bodyStyle);
+            }
         }
 
         void DrawAppGuide()
         {
             float w = uiW, h = uiH;
-            RectFill(FullScreenUiRect(), new Color(0.025f, 0.036f, 0.050f, 0.90f));
+            RectFill(FullScreenUiRect(), new Color(0.025f, 0.036f, 0.050f, 0.92f));
 
-            float pad = 44f;
-            RectFill(new Rect(pad, 34, 44, 3), AccentOrange);
-            GUI.Label(new Rect(pad + 56, 28, 360, 18), "LITTORAL OPS  //  ORIENTATION & CONTROLS", kickerStyle);
-            GUI.Label(new Rect(pad, 52, 520, 40), "How to Play & Explore", sectionTitleStyle);
-
-            if (SleekButton(new Rect(w - 210, 42, 166, 36), "BACK TO MENU", false, true))
-                EnterMainMenu();
-
-            float colW = (w - pad * 2f - 32f) / 3f;
-            float top = 108f, cardH = h - 182f;
-
-            // Column 1: Modes
-            Rect c1 = new Rect(pad, top, colW, cardH);
-            RectFill(c1, PanelObsidian); DrawBorder(c1, BorderHairline);
-            GUI.Label(new Rect(c1.x + 18, c1.y + 16, colW - 36, 20), "01  /  TWO WAYS TO EXPERIENCE", kickerStyle);
-            GUI.Label(new Rect(c1.x + 18, c1.y + 38, colW - 36, 24), "Learning vs. Live Gameplay", subTitleStyle);
-            GUI.Label(new Rect(c1.x + 18, c1.y + 70, colW - 36, cardH - 86),
-                "GUIDED DEMO & LEARNING\nSit back and watch an automated 6-part tour of Dive-XL, the Wisp patrol boat, Dive-LD underwater, the hilltop FOB, Ghost-X, and FLIR thermal optics. Drag to orbit or tap Pause anytime.\n\n" +
-                "PLAY LIVE OPERATIONS\nCommand the coastal sector in real time: monitor multi-domain threats on Lattice, jam RF links with Pulsar EW, authorize Roadrunner-M or Copperhead-M intercepts, or drive the Wisp patrol boat yourself.\n\n" +
-                "12-CHAPTER EXPLORER & ARCADE\nAccess all 12 preserved Dustfall Atlas chapters and reference photos from the Main Menu.", bodyStyle);
-
-            // Column 2: Controls
-            Rect c2 = new Rect(pad + colW + 16f, top, colW, cardH);
-            RectFill(c2, PanelObsidian); DrawBorder(c2, BorderHairline);
-            GUI.Label(new Rect(c2.x + 18, c2.y + 16, colW - 36, 20), "02  /  CONTROLS & OPTICS", kickerStyle);
-            GUI.Label(new Rect(c2.x + 18, c2.y + 38, colW - 36, 24), "Touch, Camera, Helm & Combat", subTitleStyle);
-            GUI.Label(new Rect(c2.x + 18, c2.y + 70, colW - 36, cardH - 86),
-                "DRAG / PINCH   Orbit camera & pinch to zoom\n" +
-                "TOP BAR / 1–6  Switch rigs (Boat, Dive-XL, Subsea, FOB, Ghost-X, COP)\n" +
-                "HELM (G)       Take First-Person Helm of Wisp Patrol Boat\n" +
-                "W/S or ▲/▼     Throttle forward / reverse (in Helm)\n" +
-                "A/D or ◀/▶     Steer rudder (in Helm) or Orbit camera\n" +
-                "SHIFT / C      Flank boost (38 kts) · Bridge / Chase view\n\n" +
-                "JAM (J)        Jam selected threat with Pulsar-L EW\n" +
-                "INTERCEPT      Authorize Roadrunner-M / Copperhead-M launch\n" +
-                "T / N          Cycle Weather (Storm/Night) & Optics (EO / FLIR)\n" +
-                "ESC / BACK     Return cleanly to Main Menu anytime", bodyStyle);
-
-            // Column 3: Assets
-            Rect c3 = new Rect(pad + (colW + 16f) * 2f, top, colW, cardH);
-            RectFill(c3, PanelObsidian); DrawBorder(c3, BorderHairline);
-            GUI.Label(new Rect(c3.x + 18, c3.y + 16, colW - 36, 20), "03  /  MULTI-DOMAIN ASSETS", kickerStyle);
-            GUI.Label(new Rect(c3.x + 18, c3.y + 38, colW - 36, 24), "Hardware in This Theater", subTitleStyle);
-            GUI.Label(new Rect(c3.x + 18, c3.y + 70, colW - 36, cardH - 86),
+            string modesTxt =
+                "GUIDED DEMO & LEARNING\nSit back and watch an automated 6-part tour of Dive-XL, the Wisp patrol boat, Dive-LD underwater, the hilltop FOB, Ghost-X, and FLIR thermal optics.\n\n" +
+                "PLAY LIVE OPERATIONS\nCommand the coastal sector in real time: monitor threats on Lattice, jam RF links with Pulsar EW, authorize Roadrunner-M intercepts, or drive the Wisp patrol boat.\n\n" +
+                "12-CHAPTER EXPLORER & ARCADE\nAccess all 12 preserved Dustfall Atlas chapters from the Main Menu.";
+            string controlsTxt = (isTV || hasGamepad)
+                ? "PS4 / GAMEPAD CONTROLS\nD-PAD / L-STICK   Select Menu Cards / Tracks\n✕ (CROSS)         Confirm / Launch Intercept\n□ (SQUARE)        Jam Selected Threat / Pause Demo\n△ (TRIANGLE)      Toggle First-Person Wisp Boat Helm\n○ (CIRCLE)        Back to Main Menu\nL1 / R1           Switch Camera Rigs / Demo Chapters\nR-STICK           Orbit Camera / Helm Look\nL2 / R2           Zoom In/Out (or Boat Reverse / Throttle)\nD-PAD L / R       Cycle Weather & EO / FLIR Optics"
+                : "DRAG / PINCH   Orbit camera & pinch to zoom\n" +
+                  "TOP BAR / 1–6  Switch rigs (Boat, Dive-XL, Subsea, FOB, Ghost-X, COP)\n" +
+                  "HELM (G)       Take First-Person Helm of Wisp Patrol Boat\n" +
+                  "W/S or ▲/▼     Throttle forward / reverse (in Helm)\n" +
+                  "A/D or ◀/▶     Steer rudder (in Helm) or Orbit camera\n" +
+                  "JAM (J)        Jam selected threat with Pulsar-L EW\n" +
+                  "INTERCEPT      Authorize Roadrunner-M / Copperhead-M launch\n" +
+                  "T / N          Cycle Weather & Optics (EO / FLIR)\n" +
+                  "ESC / BACK     Return cleanly to Main Menu anytime";
+            string assetsTxt =
                 "DIVE-XL (Harbor Quay)\nExtra-large autonomous submarine moored under the gantry crane.\n\n" +
                 "WISP PATROL VESSEL (Offshore)\n14 m coastal craft with passive 360° infrared turret.\n\n" +
                 "DIVE-LD & SEABED SENTRY (Underwater)\nAutonomous UUV & seafloor acoustic node guarding the subsea cable.\n\n" +
                 "MARITIME SENTRY, PULSAR & ROADRUNNER (Hilltop FOB)\nSolar tower, RF jammer, and twin-turbojet VTOL interceptor Nest.\n\n" +
-                "HOSTILE THREATS\nBarb fast attack USVs, Lamprey midget sub, Kestrel drones, and Spear missiles.", bodyStyle);
+                "HOSTILE THREATS\nBarb fast attack USVs, Lamprey midget sub, Kestrel drones, and Spear missiles.";
 
-            if (SleekButton(new Rect(pad, h - 56, 236, 38), "LAUNCH LIVE OPERATIONS", false, true)) StartLiveOps();
-            if (SleekButton(new Rect(pad + 252, h - 56, 236, 38), "START GUIDED DEMO")) StartGuidedDemo(0);
+            if (isPhone || isTV)
+            {
+                float pad = 20f;
+                GUI.Label(new Rect(pad, 14, 340, 28), "HOW TO PLAY & GUIDE", sectionTitleStyle);
+                if (SleekButton(new Rect(w - 150, 12, 130, 32), isTV ? "○  MENU" : "BACK TO MENU", false, true)) EnterMainMenu();
+
+                string[] tabLabels = { "01 MODES", "02 CONTROLS", "03 HARDWARE" };
+                float tw = (w - pad * 2f - 20f) / 3f;
+                for (int i = 0; i < 3; i++)
+                    if (SleekButton(new Rect(pad + i * (tw + 10f), 52, tw, 32), tabLabels[i], phoneGuideTab == i))
+                        phoneGuideTab = i;
+
+                Rect card = new Rect(pad, 92, w - pad * 2f, h - 148f);
+                RectFill(card, PanelObsidian); DrawBorder(card, BorderHairline);
+                string body = phoneGuideTab == 0 ? modesTxt : (phoneGuideTab == 1 ? controlsTxt : assetsTxt);
+                GUI.Label(new Rect(card.x + 18, card.y + 16, card.width - 36, card.height - 32), body, bodyStyle);
+
+                if (SleekButton(new Rect(pad, h - 46, 220, 36), isTV ? "✕  PLAY LIVE OPS" : "PLAY LIVE OPERATIONS", false, true)) StartLiveOps();
+                if (SleekButton(new Rect(pad + 232, h - 46, 210, 36), isTV ? "△  GUIDED DEMO" : "START GUIDED DEMO")) StartGuidedDemo(0);
+                return;
+            }
+
+            float dpad = 44f;
+            RectFill(new Rect(dpad, 34, 44, 3), AccentOrange);
+            GUI.Label(new Rect(dpad + 56, 28, 360, 18), "LITTORAL OPS  //  ORIENTATION & CONTROLS", kickerStyle);
+            GUI.Label(new Rect(dpad, 52, 520, 40), "How to Play & Explore", sectionTitleStyle);
+
+            if (SleekButton(new Rect(w - 210, 42, 166, 36), "BACK TO MENU", false, true))
+                EnterMainMenu();
+
+            float colW = (w - dpad * 2f - 32f) / 3f;
+            float top = 108f, cardH = h - 182f;
+
+            Rect c1 = new Rect(dpad, top, colW, cardH);
+            RectFill(c1, PanelObsidian); DrawBorder(c1, BorderHairline);
+            GUI.Label(new Rect(c1.x + 18, c1.y + 16, colW - 36, 20), "01  /  TWO WAYS TO EXPERIENCE", kickerStyle);
+            GUI.Label(new Rect(c1.x + 18, c1.y + 38, colW - 36, 24), "Learning vs. Live Gameplay", subTitleStyle);
+            GUI.Label(new Rect(c1.x + 18, c1.y + 70, colW - 36, cardH - 86), modesTxt, bodyStyle);
+
+            Rect c2 = new Rect(dpad + colW + 16f, top, colW, cardH);
+            RectFill(c2, PanelObsidian); DrawBorder(c2, BorderHairline);
+            GUI.Label(new Rect(c2.x + 18, c2.y + 16, colW - 36, 20), "02  /  CONTROLS & OPTICS", kickerStyle);
+            GUI.Label(new Rect(c2.x + 18, c2.y + 38, colW - 36, 24), "Touch, Gamepad & Keyboard", subTitleStyle);
+            GUI.Label(new Rect(c2.x + 18, c2.y + 70, colW - 36, cardH - 86), controlsTxt, bodyStyle);
+
+            Rect c3 = new Rect(dpad + (colW + 16f) * 2f, top, colW, cardH);
+            RectFill(c3, PanelObsidian); DrawBorder(c3, BorderHairline);
+            GUI.Label(new Rect(c3.x + 18, c3.y + 16, colW - 36, 20), "03  /  MULTI-DOMAIN ASSETS", kickerStyle);
+            GUI.Label(new Rect(c3.x + 18, c3.y + 38, colW - 36, 24), "Hardware in This Theater", subTitleStyle);
+            GUI.Label(new Rect(c3.x + 18, c3.y + 70, colW - 36, cardH - 86), assetsTxt, bodyStyle);
+
+            if (SleekButton(new Rect(dpad, h - 56, 236, 38), "LAUNCH LIVE OPERATIONS", false, true)) StartLiveOps();
+            if (SleekButton(new Rect(dpad + 252, h - 56, 236, 38), "START GUIDED DEMO")) StartGuidedDemo(0);
         }
 
         void DrawGuidedDemo()
@@ -1039,32 +1238,32 @@ namespace Dustfall.Littoral
             Rect fs = FullScreenUiRect();
             var ch = DemoChapters[demoSlide];
 
-            GUI.DrawTexture(new Rect(fs.x, h - 220f, fs.width, fs.yMax - (h - 220f)), bottomGradTex);
+            float gradH = isPhone ? 170f : 210f;
+            GUI.DrawTexture(new Rect(fs.x, h - gradH, fs.width, fs.yMax - (h - gradH)), bottomGradTex);
 
-            // Minimal top-left Menu pill & top-right progress indicator
-            if (SleekButton(new Rect(18, 14, 118, 32), "MENU")) { EnterMainMenu(); return; }
-            GUI.Label(new Rect(w - 260, 18, 244, 20), $"GUIDED LEARNING  ·  0{demoSlide + 1} / 0{DemoChapters.Length}", monoStyle);
+            if (SleekButton(new Rect(16, 12, 108, 34), isTV ? "○  MENU" : "MENU")) { EnterMainMenu(); return; }
+            GUI.Label(new Rect(w - 230, 18, 214, 20), $"GUIDED  ·  0{demoSlide + 1} / 0{DemoChapters.Length}", monoStyle);
 
-            // Clean bottom-left documentary briefing card
-            float lx = 36f, ly = h - 160f;
-            float maxTextW = Max(480f, w - 530f);
+            float lx = 24f, ly = isPhone ? h - 144f : h - 156f;
+            float btnBlockW = isPhone ? 344f : 460f;
+            float maxTextW = Max(320f, w - btnBlockW - 44f);
             RectFill(new Rect(lx, ly, 36, 3), AccentOrange);
-            GUI.Label(new Rect(lx + 46, ly - 6, 360, 18), ch.kicker, kickerStyle);
-            GUI.Label(new Rect(lx, ly + 16, maxTextW, 32), ch.title, sectionTitleStyle);
-            GUI.Label(new Rect(lx, ly + 50, maxTextW, 24), ch.summary, subTitleStyle);
-            GUI.Label(new Rect(lx, ly + 74, maxTextW, 40), ch.detail, bodyStyle);
+            GUI.Label(new Rect(lx + 44, ly - 6, maxTextW, 18), ch.kicker, kickerStyle);
+            GUI.Label(new Rect(lx, ly + 14, maxTextW, 30), ch.title, sectionTitleStyle);
+            GUI.Label(new Rect(lx, ly + 46, maxTextW, 24), ch.summary, subTitleStyle);
+            if (!isPhone)
+                GUI.Label(new Rect(lx, ly + 72, maxTextW, 40), ch.detail, bodyStyle);
 
-            // Progress bar along bottom edge
             float prog = Clamp01(demoTimer / 12f);
-            RectFill(new Rect(lx, h - 32f, maxTextW, 3f), new Color(1, 1, 1, 0.18f));
-            RectFill(new Rect(lx, h - 32f, maxTextW * prog, 3f), AccentOrange);
+            RectFill(new Rect(lx, h - 24f, maxTextW, 3f), new Color(1, 1, 1, 0.18f));
+            RectFill(new Rect(lx, h - 24f, maxTextW * prog, 3f), AccentOrange);
 
-            // Clean bottom-right playback & interactive takeover buttons
-            float rx = w - 468f, ry = h - 58f;
-            if (SleekButton(new Rect(rx, ry, 76, 34), "PREV")) ApplyDemoChapter(demoSlide - 1);
-            if (SleekButton(new Rect(rx + 84, ry, 86, 34), demoPaused ? "RESUME" : "PAUSE", demoPaused)) demoPaused = !demoPaused;
-            if (SleekButton(new Rect(rx + 178, ry, 76, 34), "NEXT")) ApplyDemoChapter(demoSlide + 1);
-            if (SleekButton(new Rect(rx + 264, ry, 184, 34), "TAKE CONTROL (PLAY)", false, true))
+            float rx = w - btnBlockW - 16f, ry = h - 52f;
+            float bw = isPhone ? 62f : 76f;
+            if (SleekButton(new Rect(rx, ry, bw, 36), isTV ? "L1" : "PREV")) ApplyDemoChapter(demoSlide - 1);
+            if (SleekButton(new Rect(rx + bw + 6, ry, bw + 12, 36), demoPaused ? "RESUME" : "PAUSE", demoPaused)) demoPaused = !demoPaused;
+            if (SleekButton(new Rect(rx + bw * 2 + 24, ry, bw, 36), isTV ? "R1" : "NEXT")) ApplyDemoChapter(demoSlide + 1);
+            if (SleekButton(new Rect(rx + bw * 3 + 32, ry, isPhone ? 124f : 180f, 36), isTV ? "✕  PLAY" : "TAKE CONTROL", false, true))
             {
                 mode = AppMode.LiveOps;
                 demoPaused = false;
@@ -1090,119 +1289,169 @@ namespace Dustfall.Littoral
             }
 
             // Sleek Dark-Obsidian Top Command Bar (bleeds edge-to-edge behind notch)
-            RectFill(new Rect(fs.x, fs.y, fs.width, 46 - fs.y), PanelObsidian);
-            RectFill(new Rect(fs.x, 45, fs.width, 1), BorderHairline);
+            float topBarH = isPhone ? 50f : 46f;
+            RectFill(new Rect(fs.x, fs.y, fs.width, topBarH - fs.y), PanelObsidian);
+            RectFill(new Rect(fs.x, topBarH - 1, fs.width, 1), BorderHairline);
 
-            if (SleekButton(new Rect(10, 8, 84, 30), "MENU")) { EnterMainMenu(); return; }
-
-            float bx = 100f;
-            for (int i = 0; i < RigNames.Length; i++)
+            if (isPhone || isTV)
             {
-                bool on = activeRig == (CameraRig)i && !freeFlight && !sim.manualHelm;
-                if (SleekButton(new Rect(bx, 8, 96, 30), RigNames[i], on))
+                float bh = isPhone ? 36f : 32f;
+                float by = (topBarH - bh) * 0.5f;
+                if (SleekButton(new Rect(8, by, 78, bh), isTV ? "○ MENU" : "MENU")) { EnterMainMenu(); return; }
+
+                // Compact Rig Switcher (< RIG >) so buttons stay big and legible on Phone & Apple TV
+                if (SleekButton(new Rect(92, by, 38, bh), isTV ? "L1" : "◀"))
                 {
                     sim.SetManualHelm(false);
-                    SelectRig((CameraRig)i);
+                    SelectRig((CameraRig)(((int)activeRig + 5) % 6));
                 }
-                bx += 100f;
-            }
-
-            if (SleekButton(new Rect(bx + 4, 8, 86, 30), sim.manualHelm ? "HELM ON" : "G: HELM", sim.manualHelm, sim.manualHelm))
-            {
-                bool next = !sim.manualHelm;
-                sim.SetManualHelm(next);
-                if (next) { activeRig = CameraRig.WispPatrolDeck; freeFlight = false; helmLookYaw = 0f; }
-            }
-
-            if (SleekButton(new Rect(w - 396, 8, 112, 30), "T: " + WeatherNames[(int)weather]))
-            {
-                weather = (WeatherPreset)(((int)weather + 1) % 4);
-                ApplyWeatherAndOptics();
-            }
-            if (SleekButton(new Rect(w - 278, 8, 98, 30), "N: " + OpticsNames[(int)optics], optics != OpticsMode.EO))
-            {
-                optics = (OpticsMode)(((int)optics + 1) % 3);
-                ApplyWeatherAndOptics();
-            }
-            if (SleekButton(new Rect(w - 174, 8, 82, 30), freeFlight ? "F: FREE" : "F: ORBIT", freeFlight))
-            {
-                freeFlight = !freeFlight;
-                if (freeFlight && mainCam != null) { freePos = mainCam.transform.position; freeEuler = mainCam.transform.eulerAngles; }
-            }
-            if (SleekButton(new Rect(w - 86, 8, 76, 30), "GUIDE")) mode = AppMode.AppGuide;
-
-            // Right-Hand Sleek Lattice Track Details & Tasks Panel
-            float pw = 316f, px = w - pw - 12f, py = 54f, ph = h - 102f;
-            RectFill(new Rect(px, py, pw, ph), PanelObsidian);
-            DrawBorder(new Rect(px, py, pw, ph), BorderHairline);
-
-            float y = py + 10f;
-            GUI.Label(new Rect(px + 14, y, 280, 20), $"LATTICE COP   ·   WAVE {sim.wave}", subTitleStyle); y += 21f;
-            GUI.Label(new Rect(px + 14, y, 290, 18), $"BASE {sim.baseIntegrity}%   ·   CP {sim.commandPoints}   ·   DEFEATED {sim.threatsDefeated}", monoStyle); y += 22f;
-
-            if (SleekButton(new Rect(px + 12, y, 292, 28), sim.autoEngageRoe ? "ROE: AUTO-ENGAGE HOSTILES" : "ROE: HUMAN AUTHORIZATION", sim.autoEngageRoe))
-                sim.autoEngageRoe = !sim.autoEngageRoe;
-            y += 34f;
-
-            int maxTracks = Clamp(FloorToInt((ph - 310f) / 46f), 2, 6);
-            GUI.Label(new Rect(px + 14, y, 280, 18), $"FUSED TRACKS ({sim.tracks.Count})", monoStyle); y += 19f;
-            for (int i = 0; i < sim.tracks.Count && i < maxTracks; i++)
-            {
-                var trk = sim.tracks[i];
-                bool sel = i == selectedTrackIdx;
-                Rect rowR = new Rect(px + 12, y, pw - 24, 42);
-                RectFill(rowR, sel ? new Color(0.14f, 0.21f, 0.28f, 0.92f) : new Color(0.06f, 0.085f, 0.115f, 0.78f));
-                DrawBorder(rowR, sel ? AccentOrange : new Color(0.24f, 0.32f, 0.40f, 0.35f));
-                Color dot = trk.state == TrackState.Hostile ? new Color(0.95f, 0.24f, 0.20f) : new Color(0.95f, 0.76f, 0.22f);
-                RectFill(new Rect(rowR.x + 6, rowR.y + 7, 4, 28), dot);
-                if (GUI.Button(rowR, "", GUIStyle.none)) selectedTrackIdx = i;
-
-                GUI.Label(new Rect(rowR.x + 16, rowR.y + 3, 210, 18), $"{trk.trackId}  ·  {trk.entity.displayName.ToUpperInvariant()}", btnTextStyle);
-                GUI.Label(new Rect(rowR.x + 16, rowR.y + 21, 265, 18), $"{trk.entity.classification}  ({RoundToInt(trk.confidence * 100)}%)", bodyStyle);
-                y += 46f;
-            }
-
-            if (sim.tracks.Count > 0)
-            {
-                selectedTrackIdx = Clamp(selectedTrackIdx, 0, sim.tracks.Count - 1);
-                var sel = sim.tracks[selectedTrackIdx];
-                y += 4f;
-                RectFill(new Rect(px + 12, y, pw - 24, 1), BorderHairline); y += 8f;
-                GUI.Label(new Rect(px + 14, y, 290, 18), $"TRACK DETAILS  >  {sel.trackId}", monoStyle); y += 17f;
-                GUI.Label(new Rect(px + 14, y, 290, 18), $"STATE: {sel.state.ToString().ToUpperInvariant()}   ·   SRC: {sel.sourceSensor}", bodyStyle); y += 17f;
-                string ewState = sel.entity.jammed ? "JAMMED (DEGRADED)" : (sel.entity.jammable ? "RF LINK ACTIVE" : "AUTONOMOUS / NO RF");
-                GUI.Label(new Rect(px + 14, y, 290, 18), $"EMITTER: {ewState}", bodyStyle); y += 24f;
-
-                if (SleekButton(new Rect(px + 12, y, 138, 32), "J: JAM (PULSAR)")) sim.IssueJamTask(sel);
-                if (SleekButton(new Rect(px + 158, y, 146, 32), "INTERCEPT", false, true)) sim.IssueInterceptTask(sel);
-                y += 38f;
-            }
-
-            if (y < py + ph - 44f)
-            {
-                RectFill(new Rect(px + 12, y, pw - 24, 1), BorderHairline); y += 8f;
-                GUI.Label(new Rect(px + 14, y, 280, 18), "ACTIVE AUTONOMOUS TASKS", monoStyle); y += 19f;
-                int shownTasks = 0;
-                for (int i = 0; i < sim.tasks.Count && shownTasks < 3 && y < py + ph - 26f; i++)
+                SleekButton(new Rect(134, by, 140, bh), RigNames[(int)activeRig], !sim.manualHelm);
+                if (SleekButton(new Rect(278, by, 38, bh), isTV ? "R1" : "▶"))
                 {
-                    var t = sim.tasks[i];
-                    if (t.status != TaskStatus.Executing) continue;
-                    shownTasks++;
-                    GUI.Label(new Rect(px + 14, y, 215, 20), $"{t.assetName} · {t.kind} ({t.elapsed:F0}s)", bodyStyle);
-                    if (SleekButton(new Rect(px + 234, y - 2, 70, 24), "STOP")) sim.CancelTask(t);
-                    y += 26f;
+                    sim.SetManualHelm(false);
+                    SelectRig((CameraRig)(((int)activeRig + 1) % 6));
                 }
-                if (shownTasks == 0)
-                    GUI.Label(new Rect(px + 14, y, 280, 18), "Standing by · Autonomous watch active", bodyStyle);
+
+                if (SleekButton(new Rect(324, by, 86, bh), sim.manualHelm ? "HELM ON" : (isTV ? "△ HELM" : "HELM"), sim.manualHelm, sim.manualHelm))
+                {
+                    bool next = !sim.manualHelm;
+                    sim.SetManualHelm(next);
+                    if (next) { activeRig = CameraRig.WispPatrolDeck; freeFlight = false; helmLookYaw = 0f; }
+                }
+
+                if (SleekButton(new Rect(w - (isPhone ? 298 : 226), by, 102, bh), WeatherNames[(int)weather]))
+                {
+                    weather = (WeatherPreset)(((int)weather + 1) % 4);
+                    ApplyWeatherAndOptics();
+                }
+                if (SleekButton(new Rect(w - (isPhone ? 190 : 118), by, 92, bh), OpticsNames[(int)optics], optics != OpticsMode.EO))
+                {
+                    optics = (OpticsMode)(((int)optics + 1) % 3);
+                    ApplyWeatherAndOptics();
+                }
+                if (isPhone)
+                {
+                    if (SleekButton(new Rect(w - 92, by, 84, bh), phoneCopOpen ? "HIDE COP" : $"COP ({sim.tracks.Count})", phoneCopOpen, !phoneCopOpen && sim.tracks.Count > 0))
+                        phoneCopOpen = !phoneCopOpen;
+                }
+            }
+            else
+            {
+                if (SleekButton(new Rect(10, 8, 84, 30), "MENU")) { EnterMainMenu(); return; }
+
+                float bx = 100f;
+                for (int i = 0; i < RigNames.Length; i++)
+                {
+                    bool on = activeRig == (CameraRig)i && !freeFlight && !sim.manualHelm;
+                    if (SleekButton(new Rect(bx, 8, 96, 30), RigNames[i], on))
+                    {
+                        sim.SetManualHelm(false);
+                        SelectRig((CameraRig)i);
+                    }
+                    bx += 100f;
+                }
+
+                if (SleekButton(new Rect(bx + 4, 8, 86, 30), sim.manualHelm ? "HELM ON" : "G: HELM", sim.manualHelm, sim.manualHelm))
+                {
+                    bool next = !sim.manualHelm;
+                    sim.SetManualHelm(next);
+                    if (next) { activeRig = CameraRig.WispPatrolDeck; freeFlight = false; helmLookYaw = 0f; }
+                }
+
+                if (SleekButton(new Rect(w - 396, 8, 112, 30), "T: " + WeatherNames[(int)weather]))
+                {
+                    weather = (WeatherPreset)(((int)weather + 1) % 4);
+                    ApplyWeatherAndOptics();
+                }
+                if (SleekButton(new Rect(w - 278, 8, 98, 30), "N: " + OpticsNames[(int)optics], optics != OpticsMode.EO))
+                {
+                    optics = (OpticsMode)(((int)optics + 1) % 3);
+                    ApplyWeatherAndOptics();
+                }
+                if (SleekButton(new Rect(w - 174, 8, 82, 30), freeFlight ? "F: FREE" : "F: ORBIT", freeFlight))
+                {
+                    freeFlight = !freeFlight;
+                    if (freeFlight && mainCam != null) { freePos = mainCam.transform.position; freeEuler = mainCam.transform.eulerAngles; }
+                }
+                if (SleekButton(new Rect(w - 86, 8, 76, 30), "GUIDE")) mode = AppMode.AppGuide;
             }
 
-            // Bottom-Left 2D Tactical Radar Minimap
-            DrawTacticalMinimap(new Rect(14, h - 220, 210, 172));
+            // Right-Hand Sleek Lattice Track Details & Tasks Panel (collapsible drawer on Phone)
+            bool showCop = !isPhone || phoneCopOpen;
+            if (showCop)
+            {
+                float pw = isPhone ? 286f : 316f;
+                float px = w - pw - 10f, py = topBarH + 8f, ph = h - topBarH - 52f;
+                RectFill(new Rect(px, py, pw, ph), PanelObsidian);
+                DrawBorder(new Rect(px, py, pw, ph), BorderHairline);
+
+                float y = py + 10f;
+                GUI.Label(new Rect(px + 12, y, pw - 24, 20), $"LATTICE COP  ·  WAVE {sim.wave}", subTitleStyle); y += 21f;
+                GUI.Label(new Rect(px + 12, y, pw - 24, 18), $"BASE {sim.baseIntegrity}%  ·  CP {sim.commandPoints}  ·  KILLS {sim.threatsDefeated}", monoStyle); y += 22f;
+
+                if (SleekButton(new Rect(px + 10, y, pw - 20, 28), sim.autoEngageRoe ? "ROE: AUTO-ENGAGE" : "ROE: MANUAL AUTH", sim.autoEngageRoe))
+                    sim.autoEngageRoe = !sim.autoEngageRoe;
+                y += 34f;
+
+                int maxTracks = Clamp(FloorToInt((ph - 230f) / 44f), 2, isPhone ? 3 : 6);
+                GUI.Label(new Rect(px + 12, y, pw - 24, 18), $"FUSED TRACKS ({sim.tracks.Count})", monoStyle); y += 19f;
+                for (int i = 0; i < sim.tracks.Count && i < maxTracks; i++)
+                {
+                    var trk = sim.tracks[i];
+                    bool sel = i == selectedTrackIdx;
+                    Rect rowR = new Rect(px + 10, y, pw - 20, 40);
+                    RectFill(rowR, sel ? new Color(0.14f, 0.21f, 0.28f, 0.92f) : new Color(0.06f, 0.085f, 0.115f, 0.78f));
+                    DrawBorder(rowR, sel ? AccentOrange : new Color(0.24f, 0.32f, 0.40f, 0.35f));
+                    Color dot = trk.state == TrackState.Hostile ? new Color(0.95f, 0.24f, 0.20f) : new Color(0.95f, 0.76f, 0.22f);
+                    RectFill(new Rect(rowR.x + 6, rowR.y + 6, 4, 28), dot);
+                    if (GUI.Button(rowR, "", GUIStyle.none)) selectedTrackIdx = i;
+
+                    GUI.Label(new Rect(rowR.x + 15, rowR.y + 2, pw - 40, 18), $"{trk.trackId} · {trk.entity.displayName.ToUpperInvariant()}", btnTextStyle);
+                    GUI.Label(new Rect(rowR.x + 15, rowR.y + 20, pw - 40, 18), $"{trk.entity.classification} ({RoundToInt(trk.confidence * 100)}%)", bodyStyle);
+                    y += 44f;
+                }
+
+                if (sim.tracks.Count > 0)
+                {
+                    selectedTrackIdx = Clamp(selectedTrackIdx, 0, sim.tracks.Count - 1);
+                    var sel = sim.tracks[selectedTrackIdx];
+                    y += 4f;
+                    RectFill(new Rect(px + 10, y, pw - 20, 1), BorderHairline); y += 8f;
+                    GUI.Label(new Rect(px + 12, y, pw - 24, 18), $"{sel.trackId} · {sel.state.ToString().ToUpperInvariant()} · {sel.sourceSensor}", monoStyle); y += 20f;
+
+                    float halfW = (pw - 26f) * 0.5f;
+                    if (SleekButton(new Rect(px + 10, y, halfW, 34), isTV ? "□  JAM" : "JAM (PULSAR)")) sim.IssueJamTask(sel);
+                    if (SleekButton(new Rect(px + 16 + halfW, y, halfW, 34), isTV ? "✕  INTERCEPT" : "INTERCEPT", false, true)) sim.IssueInterceptTask(sel);
+                    y += 40f;
+                }
+
+                if (!isPhone && y < py + ph - 44f)
+                {
+                    RectFill(new Rect(px + 10, y, pw - 20, 1), BorderHairline); y += 8f;
+                    GUI.Label(new Rect(px + 12, y, pw - 24, 18), "ACTIVE AUTONOMOUS TASKS", monoStyle); y += 19f;
+                    int shownTasks = 0;
+                    for (int i = 0; i < sim.tasks.Count && shownTasks < 3 && y < py + ph - 26f; i++)
+                    {
+                        var t = sim.tasks[i];
+                        if (t.status != TaskStatus.Executing) continue;
+                        shownTasks++;
+                        GUI.Label(new Rect(px + 12, y, pw - 96, 20), $"{t.assetName} · {t.kind} ({t.elapsed:F0}s)", bodyStyle);
+                        if (SleekButton(new Rect(px + pw - 78, y - 2, 68, 24), "STOP")) sim.CancelTask(t);
+                        y += 26f;
+                    }
+                    if (shownTasks == 0)
+                        GUI.Label(new Rect(px + 12, y, pw - 24, 18), "Standing by · Autonomous watch active", bodyStyle);
+                }
+            }
+
+            // Bottom-Left 2D Tactical Radar Minimap (hidden on phone while helming so thumbs have space)
+            if (!isPhone || !sim.manualHelm)
+                DrawTacticalMinimap(new Rect(12, h - (isPhone ? 168 : 220), isPhone ? 154 : 210, isPhone ? 124 : 172));
 
             // Optional Reference Photo
             if (showRefPhoto && refPhotoTex != null)
             {
-                Rect pr = new Rect(14, 54, 340, 212);
+                Rect pr = new Rect(14, topBarH + 8, 340, 212);
                 RectFill(pr, PanelObsidian); DrawBorder(pr, BorderHairline);
                 GUI.DrawTexture(new Rect(pr.x + 6, pr.y + 6, pr.width - 12, pr.height - 30), refPhotoTex, ScaleMode.ScaleToFit);
                 GUI.Label(new Rect(pr.x + 8, pr.y + pr.height - 22, 260, 18), "LOCAL REF: " + refPhotoLabel, monoStyle);
@@ -1212,29 +1461,51 @@ namespace Dustfall.Littoral
             // Marine Bridge Telemetry Strip + Touch Helm Controls when manually helming
             if (sim.manualHelm)
             {
-                float mw = 540f;
-                float hx = 236f;
-                Rect hr = new Rect(hx, h - 88f, mw, 40f);
-                RectFill(hr, PanelObsidian); DrawBorder(hr, AccentOrange);
                 int hdg = RoundToInt((sim.helmHeadingDeg + 360f) % 360f);
-                GUI.Label(new Rect(hr.x + 12, hr.y + 11, hr.width - 24, 22),
-                    $"HELM · HDG {hdg:000}° · {sim.BoatKnots:F1} KTS · THR {RoundToInt(sim.helmThrottle * 100)}%",
-                    monoStyle);
+                if (isPhone)
+                {
+                    Rect hr = new Rect(12, topBarH + 8, 340, 34);
+                    RectFill(hr, PanelObsidian); DrawBorder(hr, AccentOrange);
+                    GUI.Label(new Rect(hr.x + 10, hr.y + 8, hr.width - 20, 20),
+                        $"HELM · HDG {hdg:000}° · {sim.BoatKnots:F1} KTS · THR {RoundToInt(sim.helmThrottle * 100)}%", monoStyle);
 
-                float tx = hx + mw + 10f;
-                float ty = h - 92f;
-                if (TouchHoldButton(new Rect(tx, ty, 44, 44), "◀")) touchStr -= 1f;
-                if (TouchHoldButton(new Rect(tx + 48, ty, 44, 44), "▶")) touchStr += 1f;
-                if (TouchHoldButton(new Rect(tx + 98, ty, 52, 44), "▲")) { touchThr += 1f; touchFlank = true; }
-                if (TouchHoldButton(new Rect(tx + 154, ty, 52, 44), "▼")) touchThr -= 1f;
-                if (SleekButton(new Rect(tx + 212, ty, 58, 44), helmFirstPerson ? "3RD" : "1ST")) helmFirstPerson = !helmFirstPerson;
+                    float ty = h - 104f;
+                    if (TouchHoldButton(new Rect(16, ty, 64, 56), "◀")) touchStr -= 1f;
+                    if (TouchHoldButton(new Rect(88, ty, 64, 56), "▶")) touchStr += 1f;
+                    if (TouchHoldButton(new Rect(w - 224, ty, 66, 56), "▲")) { touchThr += 1f; touchFlank = true; }
+                    if (TouchHoldButton(new Rect(w - 150, ty, 66, 56), "▼")) touchThr -= 1f;
+                    if (SleekButton(new Rect(w - 76, ty, 64, 56), helmFirstPerson ? "3RD" : "1ST")) helmFirstPerson = !helmFirstPerson;
+                }
+                else
+                {
+                    float mw = isTV ? 420f : 540f;
+                    float hx = isTV ? 232f : 236f;
+                    Rect hr = new Rect(hx, h - 88f, mw, 40f);
+                    RectFill(hr, PanelObsidian); DrawBorder(hr, AccentOrange);
+                    GUI.Label(new Rect(hr.x + 12, hr.y + 11, hr.width - 24, 22),
+                        $"HELM · HDG {hdg:000}° · {sim.BoatKnots:F1} KTS · THR {RoundToInt(sim.helmThrottle * 100)}%",
+                        monoStyle);
+
+                    if (!isTV)
+                    {
+                        float tx = hx + mw + 10f, ty = h - 92f;
+                        if (TouchHoldButton(new Rect(tx, ty, 44, 44), "◀")) touchStr -= 1f;
+                        if (TouchHoldButton(new Rect(tx + 48, ty, 44, 44), "▶")) touchStr += 1f;
+                        if (TouchHoldButton(new Rect(tx + 98, ty, 52, 44), "▲")) { touchThr += 1f; touchFlank = true; }
+                        if (TouchHoldButton(new Rect(tx + 154, ty, 52, 44), "▼")) touchThr -= 1f;
+                        if (SleekButton(new Rect(tx + 212, ty, 58, 44), helmFirstPerson ? "3RD" : "1ST")) helmFirstPerson = !helmFirstPerson;
+                    }
+                }
             }
 
             // Bottom Status Telemetry Strip (bleeds edge-to-edge)
-            RectFill(new Rect(fs.x, h - 38, fs.width, fs.yMax - (h - 38)), PanelObsidian);
-            RectFill(new Rect(fs.x, h - 38, fs.width, 1), BorderHairline);
-            GUI.Label(new Rect(14, h - 28, w * 0.50f, 22), sim.lastEvent, monoStyle);
-            GUI.Label(new Rect(w - 540, h - 28, 528, 22), "DRAG ORBIT  ·  PINCH/SCROLL ZOOM  ·  HELM  ·  JAM  ·  INTERCEPT", bodyStyle);
+            RectFill(new Rect(fs.x, h - 36, fs.width, fs.yMax - (h - 36)), PanelObsidian);
+            RectFill(new Rect(fs.x, h - 36, fs.width, 1), BorderHairline);
+            GUI.Label(new Rect(12, h - 27, w * 0.48f, 22), sim.lastEvent, monoStyle);
+            string hint = (isTV || hasGamepad)
+                ? "R-STICK: ORBIT · L2/R2: ZOOM/THR · L1/R1: RIGS · △: HELM · □: JAM · ✕: INTERCEPT"
+                : (isPhone ? "DRAG ORBIT · PINCH ZOOM · TAP COP FOR TRACKS" : "DRAG ORBIT · SCROLL ZOOM · G HELM · J JAM · SPACE INTERCEPT");
+            GUI.Label(new Rect(w - (isPhone ? 360 : 540), h - 27, isPhone ? 348 : 528, 22), hint, bodyStyle);
         }
 
         bool TouchHoldButton(Rect r, string label)
