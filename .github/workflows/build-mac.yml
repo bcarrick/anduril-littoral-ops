@@ -46,6 +46,7 @@ jobs:
 
       - name: Package AirDrop-Ready macOS Zip
         run: |
+          sudo chown -R "$(id -u):$(id -g)" Builds
           chmod +x "Builds/Dustfall Atlas Studio.app/Contents/MacOS/"*
           (cd Builds && zip -r -y "Littoral-Mac.zip" "Dustfall Atlas Studio.app")
           ls -lh "Builds/Littoral-Mac.zip"
