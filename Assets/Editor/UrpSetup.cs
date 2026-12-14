@@ -160,7 +160,7 @@ namespace Dustfall.Editor
             if (map != null)
             {
                 map.InsertArrayElementAtIndex(idx);
-                map.GetArrayElementAtIndex(idx).longValue = feature.GetInstanceID();
+                map.GetArrayElementAtIndex(idx).longValue = unchecked((int)EntityId.ToULong(feature.GetEntityId()));
             }
             rSo.ApplyModifiedPropertiesWithoutUndo();
             rendererData.SetDirty();
