@@ -13,3 +13,6 @@
 Assets/google-services.json
 Assets/google-services.json.meta
 firebase-debug.log
+
+# Android build temp files
+.utmp/
