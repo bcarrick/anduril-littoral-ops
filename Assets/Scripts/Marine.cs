@@ -47,7 +47,9 @@ namespace Dustfall
             if(!reflection){
                 reflection=new GameObject("Sea reflection",typeof(Camera)).GetComponent<Camera>();
                 reflection.enabled=false;
-                reflectedSea=new RenderTexture(1280,768,24,RenderTextureFormat.ARGB32){
+                int rw=IsPhone?512:IsTV?960:1280;
+                int rh=IsPhone?320:IsTV?540:768;
+                reflectedSea=new RenderTexture(rw,rh,24,RenderTextureFormat.ARGB32){
                     name="Planar mirror",useMipMap=true,autoGenerateMips=true,filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
                 reflectedSea.Create();
                 liquid.SetTexture("_Mirror",reflectedSea);

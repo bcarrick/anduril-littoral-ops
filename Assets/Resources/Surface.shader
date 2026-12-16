@@ -26,8 +26,8 @@ SubShader {
     o.local = v.vertex.xyz;
     return o;
   }
-  half4 frag(interp i, half facing:VFACE):SV_Target{
-    float3 n = normalize(i.n) * (facing > 0 ? 1 : -1);
+  half4 frag(interp i, FRONT_FACE_TYPE facing : FRONT_FACE_SEMANTIC):SV_Target{
+    float3 n = normalize(i.n) * IS_FRONT_VFACE(facing, 1.0, -1.0);
     float3 d = _WorldSpaceCameraPos - i.p; float r = max(0.001, length(d)); d /= r;
     Light ml = GetMainLight(TransformWorldToShadowCoord(i.p));
     float3 l = normalize(ml.direction);
@@ -85,6 +85,31 @@ SubShader {
     rgb=lerp(rgb,haze,fog);
     return half4(rgb*lerp(1,float3(.37,.48,.68),_Dusk*i.col.a),1);
   }
+  ENDHLSL
+ }
+ Pass {
+  Name "ShadowCaster"
+  Tags {"LightMode"="ShadowCaster"}
+  ZWrite On ZTest LEqual ColorMask 0 Cull Off
+  HLSLPROGRAM
+  #pragma vertex shadowVert
+  #pragma fragment shadowFrag
+  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+  float3 _LightDirection;
+  struct svtx { float4 vertex:POSITION; float3 normal:NORMAL; };
+  float4 shadowVert(svtx v) : SV_POSITION {
+    float3 wp = TransformObjectToWorld(v.vertex.xyz);
+    float3 wn = TransformObjectToWorldNormal(v.normal);
+    float4 clip = TransformWorldToHClip(ApplyShadowBias(wp, wn, _LightDirection));
+    #if UNITY_REVERSED_Z
+      clip.z = min(clip.z, UNITY_NEAR_CLIP_VALUE);
+    #else
+      clip.z = max(clip.z, UNITY_NEAR_CLIP_VALUE);
+    #endif
+    return clip;
+  }
+  half4 shadowFrag() : SV_Target { return 0; }
   ENDHLSL
  }
 }

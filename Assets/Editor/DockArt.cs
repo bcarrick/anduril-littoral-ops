@@ -37,4 +37,68 @@ public static class DockArt
         var icon=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
         PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown,new[]{icon},IconKind.Application);
     }
+
+    public static void SetupTvOSBranding()
+    {
+        const string dir = "Assets/Art/tvOS";
+        Directory.CreateDirectory(dir);
+        EnsureBanner(dir + "/AppIconBack_400x240.png", 400, 240, false);
+        EnsureBanner(dir + "/AppIconFront_400x240.png", 400, 240, true);
+        EnsureBanner(dir + "/AppIconBack_1280x768.png", 1280, 768, false);
+        EnsureBanner(dir + "/AppIconFront_1280x768.png", 1280, 768, true);
+        EnsureBanner(dir + "/TopShelf_1920x720.png", 1920, 720, false);
+        AssetDatabase.Refresh();
+    }
+
+    static void EnsureBanner(string path, int w, int h, bool emblemOnly)
+    {
+        if (File.Exists(path)) return;
+        var t = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        var pixels = new Color32[w * h];
+        float aspect = w / (float)h;
+        for (int py = 0; py < h; py++)
+        {
+            float v = (py + 0.5f) / h;
+            float ny = v - 0.5f;
+            for (int px = 0; px < w; px++)
+            {
+                float u = (px + 0.5f) / w;
+                float nx = (u - 0.5f) * aspect;
+                Color c;
+                if (emblemOnly)
+                {
+                    c = new Color(0f, 0f, 0f, 0f);
+                }
+                else
+                {
+                    float g = Clamp01(0.45f + ny * 0.85f - (u - 0.5f) * 0.25f);
+                    c = Color.Lerp(new Color(0.035f, 0.045f, 0.06f, 1f), new Color(0.14f, 0.165f, 0.195f, 1f), g);
+                    // Subtle orange accent horizon bar near bottom
+                    if (Abs(v - 0.14f) < 0.012f && Abs(u - 0.5f) < 0.34f)
+                        c = Color.Lerp(c, new Color(1f, 0.506f, 0.184f, 1f), 0.72f);
+                }
+
+                // Centered chevron insignia
+                if (emblemOnly || w >= 1920)
+                {
+                    float a = Abs(nx);
+                    float y = ny * 1.15f;
+                    if (a < 0.34f && Abs(y) < 0.32f)
+                    {
+                        if (y < 0.295f - 1.62f * a && y > -0.065f - 0.44f * a && a < 0.307f)
+                            c = new Color(1f, 0.42f + 0.32f * (y + 0.22f), 0.145f, 1f);
+                        if (y < 0.143f - 1.97f * a && y > -0.18f - 0.3f * a && a < 0.22f)
+                            c = new Color(0.08f, 0.095f, 0.115f, 1f);
+                        if (y < -0.075f - 1.7f * a && y > -0.238f - 0.33f * a)
+                            c = new Color(1f, 0.93f, 0.77f, 1f);
+                    }
+                }
+                pixels[py * w + px] = c;
+            }
+        }
+        t.SetPixels32(pixels);
+        t.Apply();
+        File.WriteAllBytes(path, t.EncodeToPNG());
+        Object.DestroyImmediate(t);
+    }
 }

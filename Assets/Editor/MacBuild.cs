@@ -11,7 +11,7 @@ public class DustfallTextures : AssetPostprocessor
     {
         if(!assetPath.StartsWith("Assets/Resources/"))return;
         var t=(TextureImporter)assetImporter;
-        bool tileable=assetPath.Contains("Hardpan")||assetPath.Contains("Sandstone")||assetPath.Contains("NavalHull")||assetPath.Contains("WetConcrete")||assetPath.Contains("DarkBasalt")||assetPath.Contains("MarineSteel");
+        bool tileable=assetPath.Contains("Hardpan")||assetPath.Contains("Sandstone");
         t.npotScale=TextureImporterNPOTScale.None;
         t.mipmapEnabled=tileable;t.anisoLevel=tileable?16:1;
         t.maxTextureSize=assetPath.EndsWith(".jpg")?2048:4096;
@@ -34,14 +34,14 @@ public static class MacBuild
         EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(Scene,true)};
         DockArt.Setup();
         PlayerSettings.companyName="Anduril";
-        PlayerSettings.productName="Dustfall";
+        PlayerSettings.productName="Dustfall Atlas";
         PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone,"com.anduril.dustfall");
         PlayerSettings.defaultScreenWidth=1440;PlayerSettings.defaultScreenHeight=900;
         PlayerSettings.fullScreenMode=FullScreenMode.Windowed;
         PlayerSettings.resizableWindow=true;
         PlayerSettings.runInBackground=false;
         PlayerSettings.SplashScreen.show=false;
-        PlayerSettings.bundleVersion="3.1.0";
+        PlayerSettings.bundleVersion="3.3.0";
         PlayerSettings.usePlayerLog=true;
         PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Standalone,UnityEditor.ScriptingImplementation.Mono2x);
         AssetDatabase.SaveAssets();

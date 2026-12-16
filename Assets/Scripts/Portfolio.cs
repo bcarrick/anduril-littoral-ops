@@ -36,44 +36,86 @@ namespace Dustfall
         string ActivityGuide=>alternate?portfolio[chapter][6]:active.guide;
         int Subject(int row)=>row<12?row:row==12?2:11;
         void SourceKeys(){
-            if(Input.GetKeyDown(KeyCode.J))indexOpen=false;
-            if(Input.GetKeyDown(KeyCode.DownArrow))sourceSelection=(sourceSelection+1)%portfolio.Length;
-            if(Input.GetKeyDown(KeyCode.UpArrow))sourceSelection=(sourceSelection+portfolio.Length-1)%portfolio.Length;
-            if(Input.GetKeyDown(KeyCode.Return))OpenSubject(false);
+            if(Input.GetKeyDown(KeyCode.J)||gpSelect){indexOpen=false;return;}
+            if(Input.GetKeyDown(KeyCode.DownArrow)||navY>0){sourceSelection=(sourceSelection+1)%portfolio.Length;fx.Play(3,.16f);}
+            if(Input.GetKeyDown(KeyCode.UpArrow)||navY<0){sourceSelection=(sourceSelection+portfolio.Length-1)%portfolio.Length;fx.Play(3,.16f);}
+            if(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)||gpConfirm){OpenSubject(false);return;}
+            if(gpSquare&&sourceSelection<=12){OpenSubject(true);return;}
+            if(IsPhone){
+                float railW=Clamp(W*.34f,270f,340f);
+                Rect lr=new Rect(14,82,railW,H-96);
+                StepTouchListScroll(lr,ref sourceScroll,Max(0f,portfolio.Length*48f-lr.height));
+            }
         }
         void OpenSubject(bool second){
             indexOpen=false;Catalog(Subject(sourceSelection),Lesson.Explore);
             if(alternate!=second)ChangeActivity();
         }
         void Sources(){
-            Box(0,0,W,H,Black(.97f));
+            FullBox(Black(.97f));
+            if(IsPhone&&!qa&&!filming){
+                float railW=Clamp(W*.34f,270f,340f);
+                Text("Public references",18,34,26,White,true);
+                if(Tool("cross",W-28,34)){indexOpen=false;return;}
+                Rect lr=new Rect(14,76,railW,H-90);
+                float rowH=48f;
+                GUI.BeginGroup(lr);
+                for(int i=0;i<portfolio.Length;i++){
+                    float iy=i*rowH-sourceScroll;
+                    if(iy+rowH<0||iy>lr.height)continue;
+                    bool on=sourceSelection==i;
+                    if(on)Box(0,iy,railW,rowH-3,A(Orange,.20f));
+                    if(on)Box(0,iy,4,rowH-3,Orange);
+                    Text(portfolio[i][0],14,iy+rowH*.5f,17,on?Orange:White,on);
+                    if(!listSuppressClick&&Click(0,iy,railW,rowH-3))sourceSelection=i;
+                }
+                GUI.EndGroup();
+                float left=railW+36f,rw=W-left-20f;
+                Box(railW+20,76,1,H-90,A(White,.16f));
+                var row=portfolio[sourceSelection];
+                Tech(row[1].ToUpperInvariant(),left,94,Orange,0,14);
+                Text(row[0],left,136,34,White,true);
+                WrapText(row[2],left,186,rw,18,White,25);
+                int n=Subject(sourceSelection);
+                float bw=sourceSelection<=12?(rw-12f)*.5f:Min(340f,rw);
+                if(ActionButton(left,H-148,bw,syllabus[n].title,true,"arrow",52)){OpenSubject(false);return;}
+                if(sourceSelection<=12&&ActionButton(left+bw+12,H-148,bw,portfolio[n][4],false,"arrow",52)){OpenSubject(true);return;}
+                if(CanOpenUrls&&ActionButton(left,H-78,Min(300f,rw),"OPEN PUBLIC SOURCE",false,"arrow",48))Application.OpenURL(row[3]);
+                return;
+            }
             float x=60;
-            Text("Public references",x,66,34,White,true);
-            Tech("REVIEWED   12 DEC 2026",W-127,64,Gray,2,16);
-            if(Tool("cross",W-63,65)){indexOpen=false;return;}
+            Text("Public references",x,60,34,White,true);
+            Tech("REVIEWED   12 DEC 2026",W-127,58,Gray,2,16);
+            if(Tool("cross",W-63,59)){indexOpen=false;return;}
             float dy=(H-240)/15f;
             for(int i=0;i<portfolio.Length;i++){
-                float y=152+i*dy+(i>=12?50:0);
-                if(i==0||i==12)Tech(i==0?"CHAPTER SOURCES":"ANNOUNCEMENTS & PLANS",x,y-22,Blue,0,14);
+                float y=148+i*dy+(i>=12?44:0);
+                if(i==0||i==12)Tech(i==0?"CHAPTER SOURCES":"ANNOUNCEMENTS & PLANS",x,y-20,Blue,0,14);
                 bool on=sourceSelection==i;
-                if(on||Hover(x-9,y,341,dy-2))Box(x-10,y,341,dy-2,A(on?Orange:White,.15f));
-                Text(portfolio[i][0],x+9,y+dy*.5f,18,on?Orange:White,on);
+                if(on||Hover(x-9,y,341,dy-2))Box(x-10,y,341,dy-2,A(on?Orange:White,.16f));
+                if(on)Box(x-10,y,4,dy-2,Orange);
+                Text(portfolio[i][0],x+9,y+dy*.5f,17,on?Orange:White,on);
                 if(Click(x-9,y,341,dy-2))sourceSelection=i;
             }
-            float left=459;
-            Box(420,128,1,H-196,A(White,.15f));
-            var row=portfolio[sourceSelection];
-            Tech(row[1].ToUpperInvariant(),left,164,Orange,0,17);
-            Text(row[0],left-2,224,47,White,true);
-            WrapText(row[2],left,307,Min(876,W-left-70),23,White,33);
-            Tech(sourceSelection<12?"ILLUSTRATIVE SCENARIOS":"RELATED CHAPTER",left,494,Blue,0,16);
-            int n=Subject(sourceSelection);
-            if(ActionButton(left,534,360,syllabus[n].title,true,"arrow")){OpenSubject(false);return;}
+            float leftD=459;
+            Box(420,124,1,H-190,A(White,.15f));
+            var r=portfolio[sourceSelection];
+            Tech(r[1].ToUpperInvariant(),leftD,158,Orange,0,16);
+            Text(r[0],leftD-2,216,44,White,true);
+            WrapText(r[2],leftD,292,Min(876,W-leftD-60),21,White,31);
+            Tech(sourceSelection<12?"ILLUSTRATIVE SCENARIOS":"RELATED CHAPTER",leftD,H-296,Blue,0,15);
+            int subj=Subject(sourceSelection);
+            float cardW=Min(360f,(W-leftD-76f)*.5f);
+            if(ActionButton(leftD,H-262,cardW,(PadUI?"✕   ":"")+syllabus[subj].title,true,"arrow",58,PadUI)){OpenSubject(false);return;}
             if(sourceSelection<=12){
-                if(ActionButton(left+376,534,360,portfolio[n][4],false,"arrow")){OpenSubject(true);return;}
+                if(ActionButton(leftD+cardW+16,H-262,cardW,(PadUI?"□   ":"")+portfolio[subj][4],false,"arrow",58)){OpenSubject(true);return;}
             }
-            if(ActionButton(left,H-161,327,"OPEN PUBLIC SOURCE",false,"arrow",52))Application.OpenURL(row[3]);
-            Text("Selected public information. Announcements describe plans as of their publication dates.",left,H-67,17,Gray);
+            if(CanOpenUrls){
+                if(ActionButton(leftD,H-161,327,"OPEN PUBLIC SOURCE",false,"arrow",52))Application.OpenURL(r[3]);
+            }else{
+                Tech(r[3],leftD,H-138,Gray,0,14);
+            }
+            Text(PadUI?"D-PAD: SELECT   ·   ✕ / □: OPEN 3D SCENE   ·   ○: BACK":"Selected public information. Announcements describe plans as of their publication dates.",leftD,H-64,16,Gray);
         }
         void ChangeActivity(){
             alternate=!alternate;Catalog(chapter,lesson);

@@ -5,8 +5,15 @@ cd "$(dirname "$0")/.."
 FIREBASE_PROJECT="prime-prototypes-2026"
 FIREBASE_APP_ID="1:663414924167:android:afbc506855ff3d8812e922"
 TESTERS="${FIREBASE_TESTERS:-brett.carrick@gmail.com}"
-NOTES="${1:-Littoral Ops Android test build ($(date '+%Y-%m-%d %H:%M'))}"
-UNITY_BIN="${UNITY_BIN:-/Applications/Unity/Hub/Editor/6000.3.29f1/Unity.app/Contents/MacOS/Unity}"
+NOTES="${1:-Dustfall Atlas 12-Chapter Explorer & Arcade Android build ($(date '+%Y-%m-%d %H:%M'))}"
+
+if [ -n "${UNITY_BIN:-}" ]; then
+  UNITY="$UNITY_BIN"
+elif [ -x "/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity" ]; then
+  UNITY="/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity"
+else
+  UNITY="/Applications/Unity/Hub/Editor/6000.3.29f1/Unity.app/Contents/MacOS/Unity"
+fi
 
 echo "==> 1/3 Ensuring Firebase Android google-services.json is present..."
 if [ ! -f "Assets/google-services.json" ]; then
@@ -17,7 +24,8 @@ if [ ! -f "Assets/google-services.json" ]; then
 fi
 
 echo "==> 2/3 Compiling Unity 6 Android APK (Builds/LittoralOps.apk)..."
-"$UNITY_BIN" -batchmode -nographics -quit \
+mkdir -p Builds
+"$UNITY" -batchmode -nographics -quit \
   -projectPath "$PWD" \
   -buildTarget Android \
   -executeMethod AndroidBuild.BuildApk \
@@ -36,4 +44,4 @@ npx -y firebase-tools@latest appdistribution:distribute "Builds/LittoralOps.apk"
   --release-notes "$NOTES" \
   --non-interactive
 
-echo "==> DONE! Open Firebase App Tester on your Android phone to install Littoral Ops."
+echo "==> DONE! Open Firebase App Tester on your Android phone to install Dustfall Atlas."

@@ -38,8 +38,10 @@ namespace Dustfall.Editor
             rendererData.depthPrimingMode = DepthPrimingMode.Disabled;
             rendererData.renderingMode = RenderingMode.ForwardPlus;
 
-            // Attach Screen Space Ambient Occlusion feature if available via reflection (URP 17)
-            EnsureSsaoFeature(rendererData);
+            // Disable unused SSAO feature to maximize 60 FPS headroom on Apple TV 4K & Android phones
+            foreach (var f in rendererData.rendererFeatures)
+                if (f != null && f.GetType().Name == "ScreenSpaceAmbientOcclusion")
+                    f.SetActive(false);
             EditorUtility.SetDirty(rendererData);
 
             // Create or load UniversalRenderPipelineAsset
@@ -64,16 +66,16 @@ namespace Dustfall.Editor
                 so.ApplyModifiedPropertiesWithoutUndo();
             }
 
-            // Configure high-realism URP parameters (balanced for M5 Mac + Apple TV 4K)
-            urpAsset.supportsCameraDepthTexture = true;
-            urpAsset.supportsCameraOpaqueTexture = true;
+            // Dustfall Atlas shaders do not require depth/opaque copies or SSAO — disabling saves GPU bandwidth on Android & tvOS
+            urpAsset.supportsCameraDepthTexture = false;
+            urpAsset.supportsCameraOpaqueTexture = false;
             urpAsset.supportsHDR = true;
             urpAsset.msaaSampleCount = 4;
             urpAsset.renderScale = 1.0f;
-            urpAsset.shadowDistance = 320f;
+            urpAsset.shadowDistance = 165f;
             urpAsset.shadowCascadeCount = 4;
             urpAsset.cascade4Split = new Vector3(0.067f, 0.2f, 0.467f);
-            urpAsset.mainLightShadowmapResolution = 4096;
+            urpAsset.mainLightShadowmapResolution = 2048;
             urpAsset.additionalLightsShadowmapResolution = 1024;
 
             // Ensure opaque downsampling is None (full-res crisp refraction through water!)
@@ -116,54 +118,6 @@ namespace Dustfall.Editor
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("URP SETUP COMPLETE: " + PipelinePath);
-        }
-
-        static void EnsureSsaoFeature(UniversalRendererData rendererData)
-        {
-            foreach (var f in rendererData.rendererFeatures)
-            {
-                if (f != null && f.GetType().Name == "ScreenSpaceAmbientOcclusion")
-                    return;
-            }
-
-            var ssaoType = typeof(UniversalRendererData).Assembly.GetType("UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion");
-            if (ssaoType == null) return;
-
-            var feature = ScriptableObject.CreateInstance(ssaoType) as ScriptableRendererFeature;
-            if (feature == null) return;
-            feature.name = "ScreenSpaceAmbientOcclusion";
-            feature.SetActive(true);
-
-            // Configure SSAO settings nicely via SerializedObject
-            AssetDatabase.AddObjectToAsset(feature, rendererData);
-            var so = new SerializedObject(feature);
-            var settings = so.FindProperty("m_Settings");
-            if (settings != null)
-            {
-                var intensity = settings.FindPropertyRelative("Intensity");
-                if (intensity != null) intensity.floatValue = 1.15f;
-                var direct = settings.FindPropertyRelative("DirectLightingStrength");
-                if (direct != null) direct.floatValue = 0.25f;
-                var radius = settings.FindPropertyRelative("Radius");
-                if (radius != null) radius.floatValue = 0.45f;
-                var falloff = settings.FindPropertyRelative("Falloff");
-                if (falloff != null) falloff.floatValue = 120f;
-            }
-            so.ApplyModifiedPropertiesWithoutUndo();
-
-            var rSo = new SerializedObject(rendererData);
-            var list = rSo.FindProperty("m_RendererFeatures");
-            int idx = list.arraySize;
-            list.InsertArrayElementAtIndex(idx);
-            list.GetArrayElementAtIndex(idx).objectReferenceValue = feature;
-            var map = rSo.FindProperty("m_RendererFeatureMap");
-            if (map != null)
-            {
-                map.InsertArrayElementAtIndex(idx);
-                map.GetArrayElementAtIndex(idx).longValue = unchecked((int)EntityId.ToULong(feature.GetEntityId()));
-            }
-            rSo.ApplyModifiedPropertiesWithoutUndo();
-            rendererData.SetDirty();
         }
 
         static void ConfigureVolumeProfile(VolumeProfile profile)

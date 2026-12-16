@@ -21,11 +21,25 @@ namespace Dustfall
         float PhotoRange=>chapter==8?(alternate?11.8f:5.7f):marks==0?10:marks==1?8.7f:4.37f;
         bool Framed=>!freeLook&&Abs(DeltaAngle(angle,PhotoYaw))<9&&Abs(elev-PhotoElev)<9&&Abs(distance-PhotoRange)<(chapter==8?2.85f:1.95f);
         string FrameHelp(){
-            if(freeLook)return "F   Return to orbit for the photograph";
+            if(freeLook)return PadUI?"L3   Return to orbit for photograph":"F   Return to orbit for the photograph";
             float dx=DeltaAngle(angle,PhotoYaw);
-            if(Abs(dx)>=9)return dx<0?"A   Orbit left":"D   Orbit right";
-            if(Abs(elev-PhotoElev)>=9)return elev<PhotoElev?"W   Raise your viewpoint":"S   Lower your viewpoint";
-            if(!Framed)return distance>PhotoRange?"Scroll up to move closer":"Scroll down to move back";
+            if(Abs(dx)>=9){
+                if(PadUI)return dx<0?"L-Stick   Orbit left":"L-Stick   Orbit right";
+                if(TouchUI)return dx<0?"Drag left to orbit":"Drag right to orbit";
+                return dx<0?"A   Orbit left":"D   Orbit right";
+            }
+            if(Abs(elev-PhotoElev)>=9){
+                if(PadUI)return elev<PhotoElev?"L-Stick Up   Raise viewpoint":"L-Stick Down   Lower viewpoint";
+                if(TouchUI)return elev<PhotoElev?"Drag down to raise view":"Drag up to lower view";
+                return elev<PhotoElev?"W   Raise your viewpoint":"S   Lower your viewpoint";
+            }
+            if(!Framed){
+                if(PadUI)return distance>PhotoRange?"R2   Zoom closer":"L2   Zoom back";
+                if(TouchUI)return distance>PhotoRange?"Pinch in or tap + to zoom closer":"Pinch out or tap - to zoom back";
+                return distance>PhotoRange?"Scroll up to move closer":"Scroll down to move back";
+            }
+            if(PadUI)return "✕   Take photograph";
+            if(TouchUI)return "Tap CAPTURE to take photograph";
             return "SPACE   Take photograph";
         }
         void ResetAtlas(){
@@ -36,25 +50,30 @@ namespace Dustfall
                 foreach(var mark in model.sites)mark.gameObject.SetActive(Trial);
         }
         void SavePortrait(int index){
-            // A small clean view rendered by the same camera as the player.
+            // A small clean view rendered by the same camera as the player (URP Metal/Vulkan safe).
             var previous=RenderTexture.active;
             var target=RenderTexture.GetTemporary(672,420,24,RenderTextureFormat.ARGB32);
             var original=cam.targetTexture;
             try{
-                cam.targetTexture=target;cam.Render();RenderTexture.active=target;
-                var shot=new Texture2D(672,420,TextureFormat.RGB24,false);
+                var req=new UnityEngine.Rendering.Universal.UniversalRenderPipeline.SingleCameraRequest{destination=target};
+                if(UnityEngine.Rendering.RenderPipeline.SupportsRenderRequest(cam,req))
+                    UnityEngine.Rendering.RenderPipeline.SubmitRenderRequest(cam,req);
+                else{
+                    cam.targetTexture=target;cam.Render();
+                }
+                RenderTexture.active=target;
+                var shot=new Texture2D(672,420,TextureFormat.RGBA32,false);
                 shot.ReadPixels(new Rect(0,0,672,420),0,0);shot.Apply(false,true);portraits[index]=shot;
             }finally{
                 cam.targetTexture=original;RenderTexture.active=previous;RenderTexture.ReleaseTemporary(target);
             }
-
         }
         void AtlasPlay(float dt,bool press,bool held,float steer,int pick){
             switch(chapter){
                 case 8:case 9:
                     if(!freeLook){
                         angle+=steer*dt*62;
-                        if(!qa)elev=Clamp(elev+Input.GetAxisRaw("Vertical")*44*dt,-22,82);
+                        if(!qa)elev=Clamp(elev+ReadVerticalAxis()*44*dt,-22,82);
                     }
                     if(press){
                         if(Framed){Pose(0);SavePortrait(marks);marks++;Say("Photograph taken");}
@@ -66,6 +85,7 @@ namespace Dustfall
                     if(pick<0||pick>2)break;
                     flags^=alternate?new[]{3,6,5}[pick]:1<<pick;
                     fx.Play(3,.23f);
+                    Rumble(.08f,.25f,.06f);
                     if(CurrentPattern==0){holdFor=1.18f;Say("Ridge aligned");}
                     break;
                 case 11:

@@ -22,10 +22,12 @@ namespace Dustfall
         {
             hero=Resources.Load<Texture2D>("Dustfall");
             var installed=new HashSet<string>(Font.GetOSInstalledFontNames(),StringComparer.OrdinalIgnoreCase);
-            var uiNames=new[]{"Helvetica Neue","Roboto","Noto Sans","Droid Sans","Arial"}.Where(installed.Contains).ToArray();
-            var monoNames=new[]{"Menlo","Monaco","Roboto Mono","Droid Sans Mono","DejaVu Sans Mono","Roboto"}.Where(installed.Contains).ToArray();
+            var uiNames=new[]{"SF Pro Display","SF Pro Text","Helvetica Neue","Avenir Next","Roboto","Noto Sans","Droid Sans","Arial"}.Where(installed.Contains).ToArray();
+            var monoNames=new[]{"SF Mono","Menlo","Monaco","Courier New","Roboto Mono","Droid Sans Mono","DejaVu Sans Mono","Roboto"}.Where(installed.Contains).ToArray();
             menu=uiNames.Length>0?Font.CreateDynamicFontFromOSFont(uiNames,32):Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             mono=monoNames.Length>0?Font.CreateDynamicFontFromOSFont(monoNames,24):Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if(!menu)menu=Resources.GetBuiltinResource<Font>("Arial.ttf");
+            if(!mono)mono=menu;
             label=new GUIStyle{clipping=TextClipping.Overflow,richText=false,wordWrap=false};
             edit=new GUIStyle{font=menu,alignment=TextAnchor.MiddleLeft,fontStyle=FontStyle.Bold,clipping=TextClipping.Clip,padding=new RectOffset(13,13,0,0)};
             edit.normal.textColor=edit.focused.textColor=White;
@@ -42,7 +44,7 @@ namespace Dustfall
             for(int j=0;j<h;j++)for(int i=0;i<w;i++)t.SetPixel(i,j,A(Color.white,sample(i/(float)Max(1,w-1),j/(float)Max(1,h-1))));
             t.Apply();return t;
         }
-        // Chamfered display lettering, rasterized once at double resolution.
+        // Chamfered display lettering, rasterized once at triple resolution.
         Texture2D TitleArt()
         {
             string[] glyphs={
@@ -128,20 +130,28 @@ namespace Dustfall
         void Stripes(float x,float y,float k=1){
             for(int j=0;j<3;j++)Line(x+j*8*k,y+7*k,x+(6+j*8)*k,y-7*k,4*k,Orange);
         }
-        bool Hover(float x,float y,float w,float h)=>new Rect(x,y,w,h).Contains(Event.current.mousePosition);
+        bool Hover(float x,float y,float w,float h){
+            if(TouchUI&&Input.touchCount==0)return false;
+            return new Rect(x,y,w,h).Contains(Event.current.mousePosition);
+        }
         bool Click(float x,float y,float w,float h){
             var ev=Event.current;
-            if(ev.type!=EventType.MouseDown||ev.button!=0||!Hover(x,y,w,h))return false;
+            if(ev.type!=EventType.MouseDown||ev.button!=0||!new Rect(x,y,w,h).Contains(ev.mousePosition))return false;
             ev.Use();fx.Play(3,.27f);return true;
         }
-        bool ActionButton(float x,float y,float w,string caption,bool primary=true,string icon="arrow",float h=62)
+        bool ActionButton(float x,float y,float w,string caption,bool primary=true,string icon="arrow",float h=62,bool focused=false)
         {
-            bool over=Hover(x,y,w,h);
+            bool over=Hover(x,y,w,h)||focused;
             Color fg=primary?Ink:White;
-            Box(x,y,w,h,primary?(over?Paint(0xffa15c):Orange):(over?A(White,.2f):A(White,.072f)));
-            if(!primary)Border(x,y,w,h,A(White,over?.81f:.3f));
-            Text(caption,x+23,y+h*.5f,18,fg,true);
-            if(icon!="") Icon(icon,x+w-34,y+h*.5f,23,fg,2.1f);
+            Box(x,y,w,h,primary?(over?Paint(0xffa15c):Orange):(focused?A(Orange,.28f):over?A(White,.2f):A(White,.072f)));
+            if(focused){
+                Border(x-2,y-2,w+4,h+4,primary?White:Orange,2);
+                Box(x,y,5,h,primary?White:Orange);
+            }else if(!primary){
+                Border(x,y,w,h,A(White,over?.81f:.3f));
+            }
+            Text(caption,x+23,y+h*.5f,IsPhone?16:18,fg,true);
+            if(icon!="") Icon(icon,x+w-34,y+h*.5f,IsPhone?20:23,fg,2.1f);
             return Click(x,y,w,h);
         }
         bool Tool(string name,float x,float y)
@@ -152,7 +162,7 @@ namespace Dustfall
         }
         void RefreshBoard(){leaders=book.Ranked(rankBy);}
         void Sound(){book.silent=!book.silent;AudioListener.volume=book.silent?0:.82f;Save();}
-        void ToggleWindow(){Screen.fullScreenMode=Screen.fullScreen?FullScreenMode.Windowed:FullScreenMode.FullScreenWindow;}
+        void ToggleWindow(){if(CanToggleWindow)Screen.fullScreenMode=Screen.fullScreen?FullScreenMode.Windowed:FullScreenMode.FullScreenWindow;}
         void Back()
         {
             if(showing){EndTour(false);return;}if(indexOpen){indexOpen=false;return;}
@@ -165,7 +175,12 @@ namespace Dustfall
             Home();
         }
         void Home(){ClearUnits();Show(ScreenId.Home);}
-        void AskName(bool start){editName=book.pilot;startAfterName=start;focus=true;Show(ScreenId.Pilot);}
+        void AskName(bool start){
+            editName=book.pilot;
+            if(string.IsNullOrWhiteSpace(editName)&&(IsTV||IsPhone))editName=PresetCallsigns[0];
+            startAfterName=start;focus=true;kbRow=0;kbCol=0;
+            Show(ScreenId.Pilot);
+        }
         void Confirm()
         {
             switch(page){
@@ -181,114 +196,139 @@ namespace Dustfall
         }
         void OnGUI()
         {
-            if(littoralActive||!hero)return;
-            S=Min(Screen.width/1440f,Screen.height/850f);
-            W=Screen.width/S;H=Screen.height/S;L=W*.052f;
-            GUI.matrix=Matrix4x4.Scale(new Vector3(S,S,1));
-            if(Academy){DrawAcademy();return;}
-            if(!InField&&page!=ScreenId.Hangar){
-                Pic(hero,0,0,W,H,Color.white,ScaleMode.ScaleAndCrop);
-                Pic(shade,0,0,W*.64f,H,Black(.84f));
-                Pic(down,0,0,W,H*.32f,Black(.68f));
-                Pic(up,0,H*.55f,W,H*.45f,Black(.98f));
-                Pic(vignette,0,0,W,H,Black(.52f));
+            if(!hero)return;
+            UpdateLayout();
+            var prevMat=GUI.matrix;
+            GUI.matrix=Matrix4x4.TRS(new Vector3(uiSafeX,uiSafeTop,0f),Quaternion.identity,new Vector3(S,S,1f));
+            try{
+                if(Academy){DrawAcademy();return;}
+                if(!InField&&page!=ScreenId.Hangar){
+                    Pic(hero,uiFullX,uiFullY,uiFullW,uiFullH,Color.white,ScaleMode.ScaleAndCrop);
+                    Pic(shade,uiFullX,uiFullY,uiFullW*.64f,uiFullH,Black(.84f));
+                    Pic(down,uiFullX,uiFullY,uiFullW,uiFullH*.32f,Black(.68f));
+                    Pic(up,uiFullX,uiFullY+uiFullH*.55f,uiFullW,uiFullH*.45f,Black(.98f));
+                    Pic(vignette,uiFullX,uiFullY,uiFullW,uiFullH,Black(.52f));
+                }
+                switch(page){
+                    case ScreenId.Home:MainMenu();break;
+                    case ScreenId.Hangar:Hangar();break;
+                    case ScreenId.Pilot:Callsign();break;
+                    case ScreenId.Guide:Guide();break;
+                    case ScreenId.Board:Board();break;
+                    case ScreenId.Flight:Hud();break;
+                    case ScreenId.Pause:Pause();break;
+                    case ScreenId.Debrief:Debrief();break;
+                }
+                if(saveError)Tech("SAVE FAILED   /   Check disk access",W*.5f,H-19,Red,1);
+            }finally{
+                GUI.matrix=prevMat;
             }
-            switch(page){
-                case ScreenId.Home:MainMenu();break;
-                case ScreenId.Hangar:Hangar();break;
-                case ScreenId.Pilot:Callsign();break;
-                case ScreenId.Guide:Guide();break;
-                case ScreenId.Board:Board();break;
-                case ScreenId.Flight:Hud();break;
-                case ScreenId.Pause:Pause();break;
-                case ScreenId.Debrief:Debrief();break;
-            }
-            if(saveError)Tech("SAVE FAILED   /   Check disk access",W*.5f,H-19,Red,1);
         }
         void Brand()
         {
-            Icon("brand",L+17,59,34,White,2.54f);
-            Text("A N D U R I L",L+52,60,21,White,true);
+            Icon("brand",L+17,IsPhone?38:59,IsPhone?28:34,White,2.54f);
+            Text("A N D U R I L",L+(IsPhone?44:52),IsPhone?39:60,IsPhone?18:21,White,true);
         }
         void MainMenu()
         {
             Brand();
-            if(Flat("PRODUCT EXPLORER",L+231,59,211)){Catalog(chapter);return;}
-            float right=W-L,mid=H*.439f,baseLine=H-78;
-            float prof=right-173;
-            if(Click(prof-248,36,252,45)){AskName(false);return;}
-            var col=Hover(prof-248,36,252,45)?Orange:White;
-            Icon("edit",prof-5,59,16,col);
-            Text(book.pilot.Length==0?"Set callsign":book.pilot,prof-25,59,18,col,true,2);
-            Box(right-147,46,1,26,A(White,.39f));
-            if(Tool(book.silent?"mute":"audio",right-110,59))Sound();
-            if(Tool("expand",right-60,59))ToggleWindow();
-            if(Tool("power",right-10,59))Application.Quit();
-            Stripes(L+4,mid-121,1.12f);
-            Text("O P E R A T I O N",L+47,mid-121,16,Orange,true);
-            Pic(title,L,mid-83,514,79,White);
-            Text("Defend Red Basin outpost against four waves",L+3,mid+42,22,White);
-            Text("of Ashen Combine armor.",L+3,mid+74,22,White);
-            if(ActionButton(L+2,mid+127,304,"LAUNCH MISSION",true,"arrow",68)){Confirm();return;}
-            Box(L,baseLine-47,W-2*L,1,A(White,.26f));
-            string[] names={"Hangar","Leaderboard","Controls"};
+            float topY=IsPhone?38f:59f;
+            float expX=L+(IsPhone?190f:231f);
+            bool expFocus=PadUI&&homeFocus==5;
+            if(Flat(PadUI?"○  PRODUCT EXPLORER":"PRODUCT EXPLORER",expX,topY,PadUI?236:211,expFocus)){Catalog(chapter);return;}
+
+            float right=W-L,mid=H*(IsPhone?.42f:.439f),baseLine=H-(IsPhone?58f:78f);
+            float toolRight=right-10f;
+            if(CanQuit){if(Tool("power",toolRight,topY))Application.Quit();toolRight-=50f;}
+            if(CanToggleWindow){if(Tool("expand",toolRight,topY))ToggleWindow();toolRight-=50f;}
+            if(Tool(book.silent?"mute":"audio",toolRight,topY))Sound();
+            float prof=toolRight-38f;
+            Box(prof+12,topY-13,1,26,A(White,.39f));
+
+            bool profFocus=PadUI&&homeFocus==4;
+            if(profFocus)Border(prof-248,topY-22,252,44,Orange,2);
+            if(Click(prof-248,topY-22,252,44)){AskName(false);return;}
+            var col=Hover(prof-248,topY-22,252,44)||profFocus?Orange:White;
+            Icon("edit",prof-5,topY,16,col);
+            Text(book.pilot.Length==0?"Set callsign":book.pilot,prof-25,topY,IsPhone?16:18,col,true,2);
+
+            Stripes(L+4,mid-(IsPhone?96:121),IsPhone?.95f:1.12f);
+            Text("O P E R A T I O N",L+47,mid-(IsPhone?96:121),IsPhone?14:16,Orange,true);
+            Pic(title,L,mid-(IsPhone?68:83),IsPhone?390:514,IsPhone?60:79,White);
+            Text("Defend Red Basin outpost against four waves",L+3,mid+(IsPhone?26:42),IsPhone?18:22,White);
+            Text("of Ashen Combine armor.",L+3,mid+(IsPhone?52:74),IsPhone?18:22,White);
+            if(ActionButton(L+2,mid+(IsPhone?88:127),IsPhone?280:320,PadUI?"✕   LAUNCH MISSION":"LAUNCH MISSION",true,"arrow",IsPhone?56:68,PadUI&&homeFocus==0)){Confirm();return;}
+
+            Box(L,baseLine-(IsPhone?36:47),W-2*L,1,A(White,.26f));
+            string[] names=PadUI?new[]{"□  Hangar","△  Leaderboard","OPTIONS  Controls"}:new[]{"Hangar","Leaderboard","Controls"};
             string[] icons={"plane","cup","controls"};
-            float[] starts={0,179,409,598};
+            float[] starts=IsPhone?new[]{0f,155f,355f,515f}:PadUI?new[]{0f,210f,465f,720f}:new[]{0f,179f,409f,598f};
             for(int k=0;k<3;k++){
-                float x=L+starts[k],w=starts[k+1]-starts[k]-34;
-                if(k!=0)Box(x-32,baseLine-14,1,28,A(White,.31f));
-                bool over=Hover(x-10,baseLine-31,w,62);
-                Icon(icons[k],x+14,baseLine,26,over?Orange:White);
-                Text(names[k],x+42,baseLine,20,over?Orange:White,true);
-                if(Click(x-10,baseLine-31,w,62)){previous=ScreenId.Home;Show(k==0?ScreenId.Hangar:k==1?ScreenId.Board:ScreenId.Guide);return;}
+                float x=L+starts[k],w=starts[k+1]-starts[k]-24;
+                if(k!=0)Box(x-22,baseLine-14,1,28,A(White,.31f));
+                bool focusedItem=PadUI&&homeFocus==k+1;
+                bool over=Hover(x-10,baseLine-28,w,56)||focusedItem;
+                if(focusedItem){Box(x-10,baseLine-26,w,52,A(Orange,.18f));Border(x-10,baseLine-26,w,52,Orange,2);}
+                Icon(icons[k],x+14,baseLine,IsPhone?22:26,over?Orange:White);
+                Text(names[k],x+40,baseLine,IsPhone?18:20,over?Orange:White,true);
+                if(Click(x-10,baseLine-28,w,56)){previous=ScreenId.Home;Show(k==0?ScreenId.Hangar:k==1?ScreenId.Board:ScreenId.Guide);return;}
             }
-            Tech("ACTIVE CRAFT",right-145,baseLine,Gray,2,14);
+            Tech("ACTIVE CRAFT",right-145,baseLine,Gray,2,13);
             Box(right-123,baseLine-7,4,14,Paint(Fleet.Trim[Id]));
-            Text(Fleet.Names[Id].ToUpperInvariant(),right,baseLine,18,White,true,2);
-            if(Click(right-275,baseLine-30,275,60))Show(ScreenId.Hangar);
+            Text(Fleet.Names[Id].ToUpperInvariant(),right,baseLine,IsPhone?16:18,White,true,2);
+            if(Click(right-275,baseLine-28,275,56))Show(ScreenId.Hangar);
         }
         void Header(string section)
         {
             Brand();
-            Box(L+218,44,1,30,A(White,.32f));Tech(section,L+245,60,Gray);
-            bool over=Hover(W-L-115,32,121,53);
-            Text("BACK",W-L-43,59,16,over?Orange:White,true,2);
-            Icon("cross",W-L-13,59,25,over?Orange:White);
-            if(Click(W-L-115,32,121,53))Back();
+            float topY=IsPhone?38f:59f;
+            Box(L+(IsPhone?186:218),topY-15,1,30,A(White,.32f));Tech(section,L+(IsPhone?204:245),topY,Gray);
+            bool over=Hover(W-L-135,topY-24,140,48);
+            Text(PadUI?"○  BACK":"BACK",W-L-43,topY,16,over?Orange:White,true,2);
+            Icon("cross",W-L-13,topY,IsPhone?21:25,over?Orange:White);
+            if(Click(W-L-135,topY-24,140,48))Back();
         }
         void Hangar()
         {
-            Pic(shade,0,0,W*.54f,H,Black(.91f));
-            Pic(up,0,H*.67f,W,H*.33f,Black(.89f));
+            Pic(shade,uiFullX,uiFullY,uiFullW*.54f,uiFullH,Black(.91f));
+            Pic(up,uiFullX,uiFullY+uiFullH*.67f,uiFullW,uiFullH*.33f,Black(.89f));
             Header("HANGAR");
-            float y=H*.5f-227;
+            float y=IsPhone?88f:H*.5f-227;
+            float rowStep=IsPhone?30f:38f;
             Stripes(L+3,y);Tech("CRAFT   "+(preview+1).ToString("00")+" / 22",L+43,y,Orange);
-            Text(Fleet.Names[preview].ToUpperInvariant(),L-2,y+62,54,White,true);
-            Box(L,y+118,340,1,A(White,.24f));
+            Text(Fleet.Names[preview].ToUpperInvariant(),L-2,y+(IsPhone?44:62),IsPhone?38:54,White,true);
+            float div1=y+(IsPhone?82:118);
+            Box(L,div1,340,1,A(White,.24f));
             string[] labels={"Hull","Speed","Pulse damage","Recharge"};
             string[] values={Fleet.Health(preview).ToString(),RoundToInt(Fleet.Speed(preview)).ToString(),Fleet.Damage(preview).ToString(),Fleet.Cooldown(preview)+" s"};
             for(int k=0;k<4;k++){
-                Text(labels[k],L,y+153+k*38,18,Gray);
-                Tech(values[k],L+340,y+153+k*38,White,2,18);
+                Text(labels[k],L,div1+26+k*rowStep,IsPhone?16:18,Gray);
+                Tech(values[k],L+340,div1+26+k*rowStep,White,2,IsPhone?16:18);
             }
-            Box(L,y+301,340,1,A(White,.24f));
-            Text(Fleet.Power[preview%4],L,y+344,26,Paint(Fleet.Trim[preview]),true);
-            Text(Fleet.Description[preview%4],L,y+385,17,White);
-            if(ActionButton(L,y+440,338,Id==preview?"EQUIPPED":"EQUIP CRAFT"))Confirm();
-            float c=W*.649f,b=H-113;
+            float div2=div1+34+4*rowStep;
+            Box(L,div2,340,1,A(White,.24f));
+            Text(Fleet.Power[preview%4],L,div2+(IsPhone?30:43),IsPhone?22:26,Paint(Fleet.Trim[preview]),true);
+            WrapText(Fleet.Description[preview%4],L,div2+(IsPhone?60:84),345,IsPhone?15:17,White,22);
+            float eqY=IsPhone?H-74:y+440;
+            if(ActionButton(L,eqY,338,Id==preview?(PadUI?"✕   EQUIPPED":"EQUIPPED"):(PadUI?"✕   EQUIP CRAFT":"EQUIP CRAFT"),true,"arrow",IsPhone?54:62,PadUI))Confirm();
+
+            float c=W*(IsPhone?.69f:.649f),b=H-(IsPhone?68:113);
             if(ActionButton(c-151,b-28,57,"",false,"left",56))Select(-1);
             if(ActionButton(c+94,b-28,57,"",false,"right",56))Select(1);
             Tech((preview+1).ToString("00")+"  /  22",c,b,White,1,18);
-            Tech("DRAG TO ROTATE",c,b+57,Gray,1,13);
+            Tech(PadUI?"L1 / R1: BROWSE   ·   R-STICK: ROTATE":"DRAG TO ROTATE",c,b+(IsPhone?44:57),Gray,1,13);
         }
         void Panel(float w,float h,out float x,out float y)
         {
-            Box(0,0,W,H,Black(.67f));x=(W-w)*.5f;y=(H-h)*.5f;
+            FullBox(Black(.67f));x=(W-w)*.5f;y=(H-h)*.5f;
             Box(x,y,w,h,Black(.966f));Border(x,y,w,h,A(White,.23f));
             Box(x,y,75,4,Orange);
         }
         void Callsign()
         {
+            if(PadUI||IsTV){CallsignConsole();return;}
+            if(IsPhone&&!qa&&!filming){CallsignPhone();return;}
+
             Panel(570,407,out float x,out float y);
             if(Tool("cross",x+526,y+43)){Back();return;}
             Tech("PILOT PROFILE",x+43,y+53,Orange);
@@ -303,6 +343,68 @@ namespace Dustfall
             if(editName.Length==0)Text("Callsign",r.x+17,r.y+30,21,A(Gray,.74f));
             if(ActionButton(r.x,y+305,r.width,startAfterName?"LAUNCH MISSION":"SAVE CALLSIGN")&&!string.IsNullOrWhiteSpace(editName))Confirm();
             if(string.IsNullOrWhiteSpace(editName))Box(r.x,y+305,r.width,62,Black(.48f));
+        }
+        void CallsignConsole()
+        {
+            float pw=700f,ph=560f;
+            Panel(pw,ph,out float x,out float y);
+            Tech("PILOT PROFILE  ·  PS5 CONTROLLER",x+36,y+38,Orange,0,14);
+            Text("Enter callsign",x+36,y+78,34,White,true);
+
+            var fieldR=new Rect(x+36,y+112,pw-72,56);
+            Box(fieldR.x,fieldR.y,fieldR.width,fieldR.height,A(White,.09f));
+            Border(fieldR.x,fieldR.y,fieldR.width,fieldR.height,Orange,2);
+            Text(editName.Length==0?"SELECT LETTERS BELOW":editName+(Time.unscaledTime%1f<.5f?"_":""),fieldR.x+18,fieldR.y+28,26,White,true);
+
+            float gx=x+36,gy=y+186,cellW=74f,cellH=48f,gap=6f;
+            for(int r=0;r<KbRows.Length;r++){
+                string row=KbRows[r];
+                for(int c=0;c<row.Length;c++){
+                    float cx=gx+c*(cellW+gap),cy=gy+r*(cellH+gap);
+                    bool sel=kbRow==r&&kbCol==c;
+                    Box(cx,cy,cellW,cellH,sel?Orange:A(White,.08f));
+                    Border(cx,cy,cellW,cellH,sel?White:A(White,.2f),sel?2:1);
+                    string ch=row[c]==' '?"SPC":row[c].ToString();
+                    Tech(ch,cx+cellW*.5f,cy+cellH*.5f,sel?Ink:White,1,18);
+                    if(Click(cx,cy,cellW,cellH)){
+                        kbRow=r;kbCol=c;
+                        if(editName.Length<14)editName=Records.Clean(editName+row[c]);
+                    }
+                }
+            }
+
+            float actY=gy+5*(cellH+gap)+8;
+            float bw=(pw-72-20)/3f;
+            if(ActionButton(gx,actY,bw,"△  PRESET",false,"",52,kbRow==5&&kbCol==0))editName=PresetCallsigns[presetIndex++%PresetCallsigns.Length];
+            if(ActionButton(gx+bw+10,actY,bw,"□  DELETE",false,"",52,kbRow==5&&kbCol==1)&&editName.Length>0)editName=editName.Substring(0,editName.Length-1);
+            if(ActionButton(gx+2*(bw+10),actY,bw,startAfterName?"✕  LAUNCH":"✕  SAVE",true,"arrow",52,kbRow==5&&kbCol==2)&&!string.IsNullOrWhiteSpace(editName))Confirm();
+
+            Tech("D-PAD: MOVE   ·   ✕: TYPE   ·   □: DELETE   ·   △: PRESET   ·   OPTIONS: DONE   ·   ○: CANCEL",x+pw*.5f,y+ph-18,Gray,1,12);
+        }
+        void CallsignPhone()
+        {
+            float pw=Min(660f,W-48f),ph=Min(430f,H-44f);
+            Panel(pw,ph,out float x,out float y);
+            if(Tool("cross",x+pw-36,y+34)){Back();return;}
+            Tech("PILOT PROFILE",x+32,y+36,Orange,0,14);
+            Text("Enter callsign",x+32,y+76,32,White,true);
+
+            var r=new Rect(x+32,y+114,pw-64,56);
+            Box(r.x,r.y,r.width,r.height,A(White,.10f));Border(r.x,r.y,r.width,r.height,Orange,2);
+            Text(editName.Length==0?"Tap to type callsign...":editName,r.x+16,r.y+28,22,editName.Length==0?Gray:White,true);
+            Tech("TAP TO EDIT",r.xMax-14,r.y+28,Blue,2,12);
+            if(Click(r.x,r.y,r.width,r.height))
+                mobileKeyboard=TouchScreenKeyboard.Open(editName,TouchScreenKeyboardType.ASCIICapable,false,false,false,false,"Callsign",14);
+
+            Tech("QUICK CALLSIGNS",x+32,y+194,Gray,0,13);
+            float chipW=(pw-64-20)/3f;
+            for(int i=0;i<PresetCallsigns.Length;i++){
+                float cx=x+32+(i%3)*(chipW+10),cy=y+212+(i/3)*48;
+                if(Flat(PresetCallsigns[i],cx,cy+21,chipW,string.Equals(editName,PresetCallsigns[i],StringComparison.OrdinalIgnoreCase)))
+                    editName=PresetCallsigns[i];
+            }
+
+            if(ActionButton(x+32,y+ph-74,pw-64,startAfterName?"LAUNCH MISSION":"SAVE CALLSIGN",true,"arrow",54)&&!string.IsNullOrWhiteSpace(editName))Confirm();
         }
     }
 }

@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: Anduril
-  productName: Littoral Ops
+  productName: Dustfall Atlas
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.12156863, g: 0.12156863, b: 0.1254902, a: 1}
@@ -146,8 +146,8 @@ PlayerSettings:
   vulkanEnableCommandBufferRecycling: 1
   loadStoreDebugModeEnabled: 0
   visionOSBundleVersion: 1.0
-  tvOSBundleVersion: 1.0
-  bundleVersion: 3.2.0
+  tvOSBundleVersion: 3.3.0
+  bundleVersion: 3.3.0
   preloadedAssets: []
   metroInputSource: 0
   wsaTransparentSwapchain: 0
@@ -172,6 +172,7 @@ PlayerSettings:
   applicationIdentifier:
     Android: com.anduril.littoral
     Standalone: com.anduril.dustfall
+    tvOS: com.anduril.dustfall.tv
   buildNumber:
     Standalone: 0
     VisionOS: 0
@@ -201,7 +202,7 @@ PlayerSettings:
   tvOSSdkVersion: 0
   tvOSSimulatorArchitecture: 0
   tvOSRequireExtendedGameController: 0
-  tvOSTargetOSVersionString: 15.0
+  tvOSTargetOSVersionString: 16.0
   VisionOSSdkVersion: 0
   VisionOSTargetOSVersionString: 1.0
   uIPrerenderedIcon: 0
@@ -292,7 +293,7 @@ PlayerSettings:
   - width: 320
     height: 180
     banner: {fileID: 0}
-  androidGamepadSupportLevel: 0
+  androidGamepadSupportLevel: 1
   AndroidMinifyRelease: 0
   AndroidMinifyDebug: 0
   AndroidValidateAppBundleSize: 1
@@ -840,6 +841,7 @@ PlayerSettings:
   scriptingBackend:
     Android: 1
     Standalone: 0
+    tvOS: 1
   il2cppCompilerConfiguration: {}
   il2cppCodeGeneration: {}
   il2cppStacktraceInformation: {}

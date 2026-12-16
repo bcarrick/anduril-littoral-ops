@@ -91,6 +91,13 @@ namespace Dustfall
         Vector3 focusAt;
         Material liquid,ocean;
         Texture2D localFrame;
+
+        // Per-frame touch latches populated from TrialHud / phone controls
+        bool touchActionPress,touchActionHold;
+        float touchSteerAxis,touchZoomAxis;
+        int touchChoicePick=-1;
+        float androidBackPrompt;
+
         ChapterWorld model=>exhibits[chapter];
         Chapter active=>syllabus[chapter];
         bool Underwater=>chapter==2||chapter==9;
@@ -128,16 +135,31 @@ namespace Dustfall
             field.sun.transform.rotation=Quaternion.LookRotation(V(-.7f,-.86f,-.48f));
             Shader.SetGlobalFloat("_Submerged",Underwater?1:0);
             Shader.SetGlobalFloat("_Maritime",chapter==8||chapter==3||chapter==1?1:0);
-            Cursor.visible=true;
+            Cursor.visible=!IsTV;
             ResetView();
             stopped=hideInfo=scrubbing=false;rate=1;story=Trial?0: (chapter==4?6:chapter==1?4.6f:chapter==0?1.23f:2);
             marks=flags=gate=round=0;choice=chapter==4?1:-1;
             axis=holdFor=progress=feedTime=service=played=0;
             timeLeft=new[]{48f,55f,48f,30f,24f,50f,32f,36f,81f,80f,76f,49f}[chapter];
             battery=66;Array.Clear(busy,0,3);
+            challengePauseFocus=0;
+            touchActionPress=touchActionHold=false;touchSteerAxis=touchZoomAxis=0;touchChoicePick=-1;
+            EnsureCatalogVisible();
             fx.Running(false,true);fx.Ambience(chapter);
             ResetAtlas();ConfigureActivity();
             Pose(0);
+            SyncTvOSRemote();
+        }
+        void EnsureCatalogVisible()
+        {
+            if(!IsPhone)return;
+            float rowH=56f;
+            float viewH=Max(160f,H-168f);
+            float maxScroll=Max(0f,syllabus.Length*rowH-viewH);
+            float itemTop=chapter*rowH,itemBot=itemTop+rowH;
+            if(itemTop<catalogScroll)catalogScroll=itemTop;
+            else if(itemBot>catalogScroll+viewH)catalogScroll=itemBot-viewH;
+            catalogScroll=Clamp(catalogScroll,0f,maxScroll);
         }
         void ExitAcademy(){
             model.root.gameObject.SetActive(false);fx.Ambience(-1);
@@ -162,54 +184,176 @@ namespace Dustfall
             if(lesson==Lesson.Photos){lesson=Lesson.Explore;stopped=photoPaused;CloseReference();return;}
             if(comparePhoto){CloseReference();return;}
             if(notesOpen){notesOpen=false;return;}
-            if(lesson==Lesson.Catalog){Show(ScreenId.Home);return;}
+            if(lesson==Lesson.Challenge){
+                if(!stopped&&(PadUI||TouchUI)){
+                    stopped=true;challengePauseFocus=0;fx.Play(3,.24f);return;
+                }
+                Catalog(chapter);return;
+            }
+            if(lesson==Lesson.Catalog){
+                if(IsTV)return; // tvOS exits cleanly to Apple TV Home via Remote.allowExitToHome
+                if(IsPhone){
+                    if(androidBackPrompt>0){Application.Quit();return;}
+                    androidBackPrompt=2.2f;return;
+                }
+                Show(ScreenId.Home);return;
+            }
             Catalog(chapter);
         }
         void Study(float dt)
         {
+            androidBackPrompt=Max(0,androidBackPrompt-dt);
+
             if(lesson==Lesson.Photos){
-                if(Input.GetKeyDown(KeyCode.B)){PinReference();return;}
-                if(Input.GetKeyDown(KeyCode.LeftArrow))Photo(-1);
-                if(Input.GetKeyDown(KeyCode.RightArrow))Photo(1);
+                if(Input.GetKeyDown(KeyCode.B)||gpConfirm||gpSquare){PinReference();return;}
+                if(Input.GetKeyDown(KeyCode.LeftArrow)||navX<0||gpL1)Photo(-1);
+                if(Input.GetKeyDown(KeyCode.RightArrow)||navX>0||gpR1)Photo(1);
                 return;
             }
             if(lesson==Lesson.Catalog||lesson==Lesson.Explore){
                 if(Input.GetKeyDown(KeyCode.Tab)){ChangeActivity();return;}
-                if(Input.GetKeyDown(KeyCode.T)){StartTour(lesson==Lesson.Catalog?0:chapter+1);return;}
-                if(Input.GetKeyDown(KeyCode.J)){indexOpen=true;sourceSelection=chapter;return;}
+                if(Input.GetKeyDown(KeyCode.T)||(lesson==Lesson.Catalog&&gpStart)){StartTour(lesson==Lesson.Catalog?0:chapter+1);return;}
+                if(Input.GetKeyDown(KeyCode.J)||gpSelect){indexOpen=true;sourceSelection=chapter;return;}
             }
             if(lesson==Lesson.Catalog){
-                if(Input.GetKeyDown(KeyCode.UpArrow))Catalog(chapter-1);
-                if(Input.GetKeyDown(KeyCode.DownArrow))Catalog(chapter+1);
-                if(Input.GetKeyDown(KeyCode.Return))Catalog(chapter,Lesson.Explore);
+                if(Input.GetKeyDown(KeyCode.UpArrow)||navY<0){Catalog(chapter-1);fx.Play(3,.18f);return;}
+                if(Input.GetKeyDown(KeyCode.DownArrow)||navY>0){Catalog(chapter+1);fx.Play(3,.18f);return;}
+                if(navX!=0||gpL1||gpR1){ChangeActivity();fx.Play(3,.2f);return;}
+                if(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)||gpConfirm){Catalog(chapter,Lesson.Explore);fx.Play(3,.27f);return;}
+                if(gpSquare){Catalog(chapter,Lesson.Challenge);fx.Play(3,.27f);return;}
+                if(gpTriangle){Show(ScreenId.Home);fx.Play(3,.27f);return;}
+                if(gpR3)Sound();
+
+                // Live 3D preview orbit right from the Catalog using PS5 Right Stick / L2-R2 or phone touch drag!
+                if(gpRightStick.sqrMagnitude>.01f){
+                    angle+=gpRightStick.x*88f*dt;
+                    elev=Clamp(elev-gpRightStick.y*58f*dt,-45,82);
+                }
+                if(Abs(gpL2-gpR2)>.08f)
+                    distance=Clamp(distance*Exp((gpL2-gpR2)*1.1f*dt),.9f,65f);
+
+                if(IsPhone){
+                    float railW=Clamp(W*.38f,350f,430f);
+                    Rect listRect=new Rect(0,92,railW,H-168);
+                    float maxScroll=Max(0f,syllabus.Length*56f-listRect.height);
+                    StepTouchListScroll(listRect,ref catalogScroll,maxScroll);
+                    StepTouchOrbit(true,ui=>ui.x>railW&&ui.y>68&&ui.y<H-162,out Vector2 td,out float zf,out _);
+                    if(td.sqrMagnitude>0){angle+=td.x*.34f;elev=Clamp(elev-td.y*.28f,-55,84);}
+                    if(Abs(zf-1f)>.001f)distance=Clamp(distance*zf,.9f,65f);
+                }
             }
             if(lesson==Lesson.Report){
-                if(Input.GetKeyDown(KeyCode.Return))Catalog(cleared?chapter+1:chapter,cleared?Lesson.Explore:Lesson.Challenge);
+                if(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)||gpConfirm){
+                    Catalog(cleared?chapter+1:chapter,cleared?Lesson.Explore:Lesson.Challenge);return;
+                }
+                if(gpSquare){Catalog(chapter,Lesson.Challenge);return;}
                 return;
             }
             if(lesson==Lesson.Explore||Trial){
                 introFade=Max(0,introFade-dt);
-                if((pointer-lastPointer).sqrMagnitude>2||Input.GetMouseButtonDown(0)){
+                if(padAnyAction)introFade=Max(introFade,3.2f);
+                if(Input.touchCount==0&&((pointer-lastPointer).sqrMagnitude>2||Input.GetMouseButtonDown(0))){
                     lastPointer=pointer;
-                    if(pointer.y<S*72||pointer.y>Screen.height-98*S)introFade=Max(introFade,2.75f);
+                    Vector2 pUi=ScreenTopLeftToUi(pointer);
+                    if(pUi.y<72||pUi.y>H-98)introFade=Max(introFade,2.75f);
                 }
-                if(!Trial&&Input.GetKeyDown(KeyCode.B)&&active.photos.Length>0){
+                if(!Trial&&hasLocalRefPack&&Input.GetKeyDown(KeyCode.B)&&active.photos.Length>0){
                     if(comparePhoto)CloseReference();else PinReference();
                     return;
                 }
-                if(!Trial&&Input.GetKeyDown(KeyCode.Return)){Catalog(chapter,Lesson.Challenge);return;}
-                if(Input.GetKeyDown(KeyCode.I)){if(comparePhoto)CloseReference();notesOpen=!notesOpen;hideInfo=false;introFade=3;}
-                if(!Trial&&Input.GetKeyDown(KeyCode.V)&&active.photos.Length>0){Photo(0);return;}
-                bool overScene=hideInfo||pointer.y>S*82&&pointer.y<Screen.height-S*(Trial?100:108)&&(!(notesOpen||comparePhoto)||pointer.x>S*480);
-                if(Input.GetKeyDown(KeyCode.F)){freeLook=!freeLook;introFade=4;}
-                if(Input.GetKeyDown(KeyCode.R))ResetView();
-                if(Input.GetKeyDown(KeyCode.H)){hideInfo=!hideInfo;notesOpen=false;introFade=4;}
-                if(Input.GetKeyDown(KeyCode.P)||(!Trial&&Input.GetKeyDown(KeyCode.Space)))stopped=!stopped;
-                if((Input.GetMouseButton(1)||Input.GetMouseButton(0)&&overScene)&&!scrubbing){
+                if(!Trial&&(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)||gpConfirm)){Catalog(chapter,Lesson.Challenge);return;}
+                if(Input.GetKeyDown(KeyCode.I)||(!Trial&&gpTriangle)||(Trial&&!stopped&&gpSelect)){
+                    if(comparePhoto)CloseReference();notesOpen=!notesOpen;hideInfo=false;introFade=3;
+                }
+                if(!Trial&&hasLocalRefPack&&Input.GetKeyDown(KeyCode.V)&&active.photos.Length>0){Photo(0);return;}
+
+                if(Trial&&stopped){
+                    if(Input.GetKeyDown(KeyCode.P)||gpStart){stopped=false;return;}
+                    if(Input.GetKeyDown(KeyCode.UpArrow)||navY<0){challengePauseFocus=(challengePauseFocus+2)%3;fx.Play(3,.18f);}
+                    if(Input.GetKeyDown(KeyCode.DownArrow)||navY>0){challengePauseFocus=(challengePauseFocus+1)%3;fx.Play(3,.18f);}
+                    if(gpSquare){Catalog(chapter,Lesson.Challenge);return;}
+                    if(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)||gpConfirm){
+                        if(challengePauseFocus==0)stopped=false;
+                        else if(challengePauseFocus==1)Catalog(chapter,Lesson.Challenge);
+                        else Catalog(chapter);
+                    }
+                    Pose(0);
+                    return;
+                }
+
+                Vector2 ptrUi=ScreenTopLeftToUi(pointer);
+                bool overScene=hideInfo||ptrUi.y>82&&ptrUi.y<H-(Trial?(IsPhone?118:100):108)&&(!(notesOpen||comparePhoto)||ptrUi.x>480);
+                if(!Trial&&(Input.GetKeyDown(KeyCode.F)||gpL3)){freeLook=!freeLook;introFade=4;}
+                if(Input.GetKeyDown(KeyCode.R)||gpR3)ResetView();
+                if(Input.GetKeyDown(KeyCode.H)||(!Trial&&gpStart)){hideInfo=!hideInfo;notesOpen=false;introFade=4;}
+                if(Input.GetKeyDown(KeyCode.P)||(!Trial&&(Input.GetKeyDown(KeyCode.Space)||gpSquare))||(Trial&&gpStart)){
+                    stopped=!stopped;
+                    if(Trial&&stopped)challengePauseFocus=0;
+                }
+
+                // Touch orbit + pinch zoom on Android phone
+                if(Input.touchCount>0){
+                    bool allowTouchCam=!scrubbing&&!(Trial&&(chapter==1||chapter==2||chapter==4||chapter==5||chapter==7||chapter==10||chapter==11));
+                    StepTouchOrbit(allowTouchCam,
+                        ui=>hideInfo||(ui.y>72&&ui.y<H-(Trial?126:116)&&(!(notesOpen||comparePhoto)||ui.x>(IsPhone?W*.52f:480f))),
+                        out Vector2 td,out float zf,out bool tapped);
+                    if(tapped&&!Trial)introFade=introFade>0?0:4f;
+                    if(td.sqrMagnitude>0){
+                        angle+=td.x*.34f;
+                        elev=Clamp(elev-td.y*.28f,-61,86);
+                    }
+                    if(Abs(zf-1f)>.001f&&!freeLook)distance=Clamp(distance*zf,.68f,76f);
+                }else if((Input.GetMouseButton(1)||Input.GetMouseButton(0)&&overScene)&&!scrubbing){
                     angle+=Input.GetAxisRaw("Mouse X")*2.68f;
                     elev=Clamp(elev-Input.GetAxisRaw("Mouse Y")*2.51f,-61,86);
                 }
+
+                // PS5 DualSense sticks & triggers camera control in Explore and Challenges
+                if(hasGamepad){
+                    if(!Trial){
+                        if(freeLook){
+                            if(gpRightStick.sqrMagnitude>.01f){
+                                angle+=gpRightStick.x*115f*dt;
+                                elev=Clamp(elev-gpRightStick.y*80f*dt,-61,86);
+                            }
+                            Vector3 travel=cam.transform.forward*gpLeftStick.y+cam.transform.right*gpLeftStick.x+Vector3.up*(gpR2-gpL2);
+                            float spd=gpBoostHeld?21f:7.5f;
+                            var fly=cam.transform.position+travel*dt*spd;
+                            if(Underwater)fly.y=Clamp(fly.y,DepthLimit(fly),13.6f);
+                            else if(chapter==0||chapter==4||chapter==5)fly.y=Max(fly.y,Basin.Floor(fly.x,fly.z)+.38f);
+                            else fly.y=Max(.29f,fly.y);
+                            cam.transform.position=fly;
+                        }else{
+                            Vector2 orb=gpRightStick.sqrMagnitude>.01f?gpRightStick:gpLeftStick;
+                            if(orb.sqrMagnitude>.01f){
+                                angle+=orb.x*105f*dt;
+                                elev=Clamp(elev-orb.y*72f*dt,-61,86);
+                            }
+                            if(Abs(gpL2-gpR2)>.05f)
+                                distance=Clamp(distance*Exp((gpL2-gpR2)*1.35f*dt),.68f,76f);
+                        }
+                        if(navX!=0){
+                            int stage=FloorToInt(Phase*3);
+                            int targetStage=(stage+(navX>0?1:2))%3;
+                            story=4+targetStage*8;
+                            introFade=Max(introFade,3f);
+                        }
+                        if(navY<0){ChangeActivity();return;}
+                        if(navY>0){rate=rate==1?.25f:rate==.25f?.5f:rate==.5f?2:1;introFade=Max(introFade,3f);}
+                    }else{
+                        // In Challenges: Right Stick always orbits; in photo & tabletop chapters L2/R2 also zoom smoothly.
+                        if(gpRightStick.sqrMagnitude>.01f&&!freeLook){
+                            angle+=gpRightStick.x*95f*dt;
+                            elev=Clamp(elev-gpRightStick.y*65f*dt,-45,84);
+                        }
+                        if(Abs(gpL2-gpR2)>.05f&&(chapter==6||chapter==8||chapter==9)&&!freeLook){
+                            distance=Clamp(distance*Exp((gpL2-gpR2)*1.35f*dt),.68f,76f);
+                        }
+                    }
+                }
+
                 float wheel=Input.mouseScrollDelta.y;
+                if(Abs(touchZoomAxis)>.01f&&!freeLook)distance=Clamp(distance*Exp(touchZoomAxis*1.2f*dt),.68f,76f);
                 if(freeLook){
                     Vector3 travel=cam.transform.forward*((Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0));
                     if(!Trial||chapter!=2&&chapter!=8&&chapter!=9&&chapter!=11)travel+=cam.transform.right*((Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0));
@@ -219,22 +363,42 @@ namespace Dustfall
                     else if(chapter==0||chapter==4||chapter==5)fly.y=Max(fly.y,Basin.Floor(fly.x,fly.z)+.38f);
                     else fly.y=Max(.29f,fly.y);
                     cam.transform.position=fly;
-                }else distance=Clamp(distance*Exp(-wheel*.096f),.68f,76);
+                }else if(Abs(wheel)>.001f)distance=Clamp(distance*Exp(-wheel*.096f),.68f,76);
                 if(!Trial){
-                    if(Input.GetKeyDown(KeyCode.LeftArrow)){if(comparePhoto)PinReference(-1);else Catalog(chapter-1,Lesson.Explore);}
-                    if(Input.GetKeyDown(KeyCode.RightArrow)){if(comparePhoto)PinReference(1);else Catalog(chapter+1,Lesson.Explore);}
+                    if(Input.GetKeyDown(KeyCode.LeftArrow)||gpL1){if(comparePhoto)PinReference(-1);else Catalog(chapter-1,Lesson.Explore);}
+                    if(Input.GetKeyDown(KeyCode.RightArrow)||gpR1){if(comparePhoto)PinReference(1);else Catalog(chapter+1,Lesson.Explore);}
                 }
             }
             float step=stopped||scrubbing?0:dt*rate;
             story+=step;
             if(Trial&&!stopped){
                 int pick=Input.GetKeyDown(KeyCode.Alpha1)?0:Input.GetKeyDown(KeyCode.Alpha2)?1:Input.GetKeyDown(KeyCode.Alpha3)?2:-1;
-                Challenge(step,Input.GetKeyDown(KeyCode.Space),Input.GetKey(KeyCode.Space),Input.GetAxisRaw("Horizontal"),pick);
+                if(pick<0&&touchChoicePick>=0)pick=touchChoicePick;
+                if(pick<0&&hasGamepad){
+                    if(chapter==5){
+                        if(gpSquare||gpL1||navX<0)pick=0;
+                        else if(gpConfirm||gpR1||navX>0)pick=1;
+                    }else if(chapter==4||chapter==6||chapter==7||chapter==10||chapter==11){
+                        if(gpSquare)pick=0;
+                        else if(gpConfirm)pick=1;
+                        else if(gpTriangle)pick=2;
+                        else if(chapter==4&&(gpL1||gpR1||navX!=0))pick=Clamp((choice<0?1:choice)+(gpR1||navX>0?1:-1),0,2);
+                        else if(chapter==11&&(gpL1||gpR1))pick=Clamp(choice+(gpR1?1:-1),0,2);
+                    }
+                }
+                bool actionPress=Input.GetKeyDown(KeyCode.Space)||gpConfirm||gpR2Down||touchActionPress;
+                bool actionHold=Input.GetKey(KeyCode.Space)||gpConfirmHeld||gpR2>.45f||touchActionHold;
+                float steer=ReadSteerAxis(touchSteerAxis);
+                Challenge(step,actionPress,actionHold,steer,pick);
             }
+            touchActionPress=false;touchActionHold=false;touchSteerAxis=0;touchZoomAxis=0;touchChoicePick=-1;
             Pose(step);
             if(!Trial&&lesson==Lesson.Explore&&Input.GetMouseButtonDown(2))ResetView();
         }
-        void Say(string msg,bool good=true){feedback=msg;feedTime=1.36f;fx.Play(good?3:2,.28f);}
+        void Say(string msg,bool good=true){
+            feedback=msg;feedTime=1.36f;fx.Play(good?3:2,.28f);
+            Rumble(good?.12f:.34f,good?.32f:.14f,good?.09f:.15f);
+        }
         void Earn(int index)
         {
             if((flags&(1<<index))!=0)return;
@@ -304,6 +468,7 @@ namespace Dustfall
                 cleared=pass&&(chapter!=7||Array.TrueForAll(busy,n=>n<=0));lesson=Lesson.Report;
                 if(cleared){book.completed|=1<<(chapter+(alternate?12:0));Save();}
                 fx.Play(cleared?4:2);
+                Rumble(cleared?.24f:.45f,cleared?.48f:.2f,.22f);
             }
         }
         void Pose(float dt)

@@ -46,14 +46,14 @@ namespace Dustfall
         void StoryNote(float x)
         {
             int n=FloorToInt(Phase*3);
-            float y=H-433;
+            float y=IsPhone?H-240:H-400;
             Tech("SCENE   /   0"+(n+1)+" OF 03",x,y,Blue,0,14);
             for(int j=0;j<3;j++){
                 float left=x+177+j*53;
                 Box(left,y-3,46,6,j==n?Blue:A(White,.42f));
                 if(Click(left-2,y-14,50,28)){story=4+j*8;Pose(0);}
             }
-            WrapText(alternate?ActivityGuide:storyNotes[chapter][n],x,y+37,337,17,White,23);
+            WrapText(alternate?ActivityGuide:storyNotes[chapter][n],x,y+34,IsPhone?Min(400f,W*.44f):337,IsPhone?15:17,White,IsPhone?21:23);
         }
         void StripChart(float x,float y){
             for(int k=0;k<6;k++){

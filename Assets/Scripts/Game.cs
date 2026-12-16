@@ -51,12 +51,13 @@ namespace Dustfall
         }
         sealed class Hazard {public Vector3 pos;public float left;public float radius; }
         sealed class Popup {public Vector3 pos;public string text;public float left; }
-        bool littoralActive;
-        Littoral.LittoralTheater littoral;
+
+        // Per-frame touch HUD latches for Android Arcade Flight
+        bool touchFlightFire,touchFlightBoost,touchFlightSpecial,touchFlightPulse;
+
         void Start()
         {
-            QualitySettings.vSyncCount=1;QualitySettings.antiAliasing=4;
-            Application.targetFrameRate=90;
+            QualitySettings.antiAliasing=Application.isMobilePlatform&&Application.platform!=RuntimePlatform.tvOS?2:4;
             Application.runInBackground=false;
             Application.focusChanged+=FocusChanged;
             SetupAutomation();
@@ -65,39 +66,26 @@ namespace Dustfall
             AudioListener.volume=book.silent?0:.82f;
             field=new Basin();cam=field.camera;
             fx=new Effects(field);
+            InitPlatformAndControls();
             SetupGui();
-            if(filming)StartFilm();else if(qa)Show(ScreenId.Home);else ToggleLittoral(true);
+            if(filming)StartFilm();else if(qa)Show(ScreenId.Home);else Catalog(8);
         }
-        void ToggleLittoral(bool enable)
-        {
-            littoralActive=enable;
-            if(enable){
-                if(Academy&&model!=null)ExitAcademy();
-                field.scene.gameObject.SetActive(false);
-                field.studio.gameObject.SetActive(false);
-                if(ship)ship.gameObject.SetActive(false);
-                if(field.sun)field.sun.gameObject.SetActive(false);
-                fx.Running(false,true);
-                Cursor.visible=true;
-                if(littoral==null){
-                    littoral=new GameObject("LittoralTheater").AddComponent<Littoral.LittoralTheater>();
-                    littoral.Activate(cam,()=>ToggleLittoral(false));
-                }else littoral.SetTheaterActive(true);
-            }else{
-                if(littoral!=null)littoral.SetTheaterActive(false);
-                if(field.sun)field.sun.gameObject.SetActive(true);
-                cam.clearFlags=CameraClearFlags.SolidColor;
-                Catalog(8);
-            }
+        void OnDestroy(){StopRumble();ReleaseWater();Application.focusChanged-=FocusChanged;Cursor.visible=true;}
+        void FocusChanged(bool active){
+            if(!active)StopRumble();
+            if(!active&&showing&&!tourHold&&!qa)HoldTour();
+            else if(!active&&Playing&&!qa)Show(ScreenId.Pause);
+            else if(!active&&Academy&&Trial&&!qa){stopped=true;challengePauseFocus=0;}
         }
-        void OnDestroy(){ReleaseWater();Application.focusChanged-=FocusChanged;Cursor.visible=true;}
-        void FocusChanged(bool active){if(!active&&showing&&!tourHold&&!qa)HoldTour();else if(!active&&Playing&&!qa)Show(ScreenId.Pause);else if(!active&&Academy&&Trial&&!qa)stopped=true;}
         void Save(){saveError=!book.Save(savePath);}
         void Show(ScreenId dest)
         {
             if(Academy&&model!=null)ExitAcademy();
+            if(dest!=ScreenId.Flight)StopRumble();
+            if(dest!=ScreenId.Pilot&&mobileKeyboard!=null){mobileKeyboard.active=false;mobileKeyboard=null;}
             page=dest;
-            Cursor.visible=!Playing;
+            homeFocus=pauseFocus=debriefFocus=0;
+            Cursor.visible=!Playing&&!IsTV;
             field.scene.gameObject.SetActive(InField);
             field.studio.gameObject.SetActive(dest==ScreenId.Hangar);
             if(ship)ship.gameObject.SetActive(InField||dest==ScreenId.Hangar);
@@ -110,6 +98,11 @@ namespace Dustfall
                 Select(0);
             }
             if(dest==ScreenId.Board){rankBy=0;boardPage=0;RefreshBoard();}
+            if(dest==ScreenId.Flight&&!flightPointerInitialized){
+                pointer=new Vector2(Screen.width*.5f,Screen.height*.42f);
+                flightPointerInitialized=true;
+            }
+            SyncTvOSRemote();
         }
         void Select(int delta)
         {
@@ -121,7 +114,7 @@ namespace Dustfall
         void RotateModel(float dt)
         {
             turn+=dt*9;
-            ship.position=cam.ViewportToWorldPoint(V(.649f,.519f,Max(16,33.2f/cam.aspect)));
+            ship.position=cam.ViewportToWorldPoint(V(IsPhone?.69f:.649f,.519f,Max(16,33.2f/cam.aspect)));
             field.studio.position=ship.position;
             ship.rotation=Quaternion.Euler(0,turn,-3);
         }
@@ -135,6 +128,7 @@ namespace Dustfall
             elapsed=power=cooldown=shock=hurt=warning=burst=chainTime=impact=noticeTime=fireDelay=0;
             precision=peak=chain=side=0;
             baseHp=100;hull=Fleet.Health(Id);
+            flightPointerInitialized=false;
             BeginWave();Show(ScreenId.Flight);FlyCamera();fx.Play(4);
         }
         void BeginWave(){pulseTimer=flare=0;flights=0;intro=3;spawned=0;spawnTimer=1.03f;noticeTime=0;}
@@ -169,34 +163,137 @@ namespace Dustfall
             if(run.overtime>0)book.results[book.results.Count-1]=run;
             else book.results.Add(run);
             Save();
+            Rumble(win?.25f:.65f,win?.5f:.25f,.28f);
             fx.Play(win?4:2,.8f);Show(ScreenId.Debrief);
         }
         void Update()
         {
-            if(littoralActive)return;
             float dt=Min(Time.unscaledDeltaTime,.06f);
-            pointer=new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y);
-            if(qa){if(!filming)Automation();return;}
-            if(Input.GetKeyDown(KeyCode.L)&&page!=ScreenId.Pilot){ToggleLittoral(true);return;}
-            if(Input.GetKeyDown(KeyCode.Escape)){Back();return;}
-            if(Input.GetKeyDown(KeyCode.F11)){ToggleWindow();return;}
+            if(qa){UpdateLayout();if(!filming)Automation();return;}
+            PollInput(dt);
+            if(!Playing||!PadUI)
+                if(Input.touchCount==0&&!PadUI)pointer=new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y);
+
+            if(inBack){Back();return;}
+            if(CanToggleWindow&&Input.GetKeyDown(KeyCode.F11)){ToggleWindow();return;}
             if(Input.GetKeyDown(KeyCode.M)&&page!=ScreenId.Pilot)Sound();
             if(showing){StepTour(dt);return;}
             if(indexOpen){SourceKeys();return;}
             if(Academy){Study(dt);return;}
-            if(page==ScreenId.Hangar){
-                if(Input.GetKeyDown(KeyCode.LeftArrow))Select(-1);
-                if(Input.GetKeyDown(KeyCode.RightArrow))Select(1);
-                if(Input.GetMouseButton(0)&&pointer.x>Screen.width*.37f)turn-=Input.GetAxisRaw("Mouse X")*3;
-                RotateModel(dt);
+
+            if(page==ScreenId.Home){
+                if(navY!=0||navX!=0){homeFocus=(homeFocus+(navY!=0?navY:navX)+6)%6;fx.Play(3,.16f);}
+                if(gpSquare){previous=ScreenId.Home;Show(ScreenId.Hangar);return;}
+                if(gpTriangle){previous=ScreenId.Home;Show(ScreenId.Board);return;}
+                if(gpStart){previous=ScreenId.Home;Show(ScreenId.Guide);return;}
+                if(gpSelect){AskName(false);return;}
+                if(gpR3)Sound();
+                if(inConfirm){ActivateHomeFocus();return;}
+                return;
             }
-            if(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)){Confirm();return;}
+            if(page==ScreenId.Hangar){
+                if(Input.GetKeyDown(KeyCode.LeftArrow)||navX<0||gpL1){Select(-1);fx.Play(3,.18f);}
+                if(Input.GetKeyDown(KeyCode.RightArrow)||navX>0||gpR1){Select(1);fx.Play(3,.18f);}
+                if(gpRightStick.sqrMagnitude>.01f)turn-=gpRightStick.x*160f*dt;
+                if(Input.touchCount==1){
+                    var t=Input.GetTouch(0);
+                    if(t.phase==TouchPhase.Moved&&TouchPosToUi(t.position).x>W*.42f)turn-=t.deltaPosition.x*.42f;
+                }else if(Input.GetMouseButton(0)&&pointer.x>Screen.width*.37f)turn-=Input.GetAxisRaw("Mouse X")*3;
+                RotateModel(dt);
+                if(inConfirm){Confirm();return;}
+                return;
+            }
+            if(page==ScreenId.Pilot){
+                UpdateConsoleKeyboardInput();
+                if(!PadUI&&(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter))){Confirm();return;}
+                return;
+            }
+            if(page==ScreenId.Board){
+                if(Input.GetKeyDown(KeyCode.LeftArrow)||navX<0||gpL1){rankBy=(rankBy+2)%3;boardPage=0;RefreshBoard();fx.Play(3,.18f);}
+                if(Input.GetKeyDown(KeyCode.RightArrow)||navX>0||gpR1){rankBy=(rankBy+1)%3;boardPage=0;RefreshBoard();fx.Play(3,.18f);}
+                if(leaders!=null&&leaders.Length>7){
+                    if((Input.GetKeyDown(KeyCode.UpArrow)||navY<0)&&boardPage>0){boardPage--;fx.Play(3,.18f);}
+                    if((Input.GetKeyDown(KeyCode.DownArrow)||navY>0)&&(boardPage+1)*7<leaders.Length){boardPage++;fx.Play(3,.18f);}
+                }
+                if(inConfirm){Back();return;}
+                return;
+            }
+            if(page==ScreenId.Guide){
+                if(inConfirm){Back();return;}
+                return;
+            }
+            if(page==ScreenId.Pause){
+                if(gpStart){Show(ScreenId.Flight);return;}
+                if(Input.GetKeyDown(KeyCode.UpArrow)||navY<0){pauseFocus=(pauseFocus+4)%5;fx.Play(3,.16f);}
+                if(Input.GetKeyDown(KeyCode.DownArrow)||navY>0){pauseFocus=(pauseFocus+1)%5;fx.Play(3,.16f);}
+                if(inConfirm){ActivatePauseFocus();return;}
+                return;
+            }
+            if(page==ScreenId.Debrief){
+                if(navX!=0||navY!=0){debriefFocus=(debriefFocus+(navY!=0?navY:navX)+3)%3;fx.Play(3,.16f);}
+                if(gpSquare){previous=page;Show(ScreenId.Board);return;}
+                if(inConfirm){ActivateDebriefFocus();return;}
+                return;
+            }
             if(!Playing)return;
-            if(Input.GetKeyDown(KeyCode.H))detailHud=!detailHud;
-            if(Input.GetKeyDown(KeyCode.C)||Input.GetKeyDown(KeyCode.Tab))ChangeView();
-            var move=new Vector2(Input.GetAxisRaw("Horizontal"),Input.GetAxisRaw("Vertical"));
-            Tick(dt,Vector2.ClampMagnitude(move,1),Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift),
-                 Input.GetMouseButton(0),Input.GetKey(KeyCode.Space),Input.GetMouseButtonDown(1)||Input.GetKeyDown(KeyCode.E));
+
+            if(gpStart){Show(ScreenId.Pause);return;}
+            if(Input.GetKeyDown(KeyCode.H)||gpSelect)detailHud=!detailHud;
+            if(Input.GetKeyDown(KeyCode.C)||Input.GetKeyDown(KeyCode.Tab)||gpR3)ChangeView();
+
+            StepTouchFlight(out Vector2 touchMove,out bool touchManual);
+
+            // PS5 DualSense Right-Stick smooth aiming reticle with gentle target magnetism
+            if(hasGamepad&&gpRightStick.sqrMagnitude>.01f){
+                float assist=aim!=null?.62f:1f;
+                pointer.x=Clamp(pointer.x+gpRightStick.x*Screen.height*.92f*assist*dt,uiSafeX+16f,Screen.width-uiSafeX-16f);
+                pointer.y=Clamp(pointer.y-gpRightStick.y*Screen.height*.92f*assist*dt,uiSafeTop+16f,Screen.height-uiSafeTop-16f);
+            }else if(!TouchUI&&!PadUI){
+                pointer=new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y);
+            }
+
+            Vector2 move=ReadFlightMove(touchMove);
+            bool fast=Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift)||gpBoostHeld||touchFlightBoost;
+            bool manualFire=(!TouchUI&&!PadUI&&Input.GetMouseButton(0))||gpR2>.35f||touchManual;
+            bool autoFire=Input.GetKey(KeyCode.Space)||gpConfirmHeld||touchFlightFire;
+            bool special=Input.GetMouseButtonDown(1)||Input.GetKeyDown(KeyCode.E)||gpSquare||gpR1||touchFlightSpecial;
+            bool triggerPulse=Input.GetKeyDown(KeyCode.Q)||gpTriangle||gpL1||touchFlightPulse;
+            touchFlightFire=touchFlightBoost=touchFlightSpecial=touchFlightPulse=false;
+
+            if(triggerPulse)SkyPulse();
+            Tick(dt,move,fast,manualFire,autoFire,special);
+        }
+        void ActivateHomeFocus()
+        {
+            if(!PadUI){Confirm();return;}
+            switch(homeFocus){
+                case 0:Confirm();break;
+                case 1:previous=ScreenId.Home;Show(ScreenId.Hangar);break;
+                case 2:previous=ScreenId.Home;Show(ScreenId.Board);break;
+                case 3:previous=ScreenId.Home;Show(ScreenId.Guide);break;
+                case 4:AskName(false);break;
+                case 5:Catalog(chapter);break;
+            }
+        }
+        void ActivatePauseFocus()
+        {
+            if(!PadUI){Confirm();return;}
+            switch(pauseFocus){
+                case 0:Show(ScreenId.Flight);break;
+                case 1:previous=page;Show(ScreenId.Guide);break;
+                case 2:ChangeView();Save();break;
+                case 3:book.reducedMotion=!book.reducedMotion;Save();break;
+                case 4:Save();Home();break;
+            }
+        }
+        void ActivateDebriefFocus()
+        {
+            if(!PadUI){Confirm();return;}
+            switch(debriefFocus){
+                case 0:Confirm();break;
+                case 1:previous=page;Show(ScreenId.Board);break;
+                case 2:Home();break;
+            }
         }
         void ChangeView(){book.overhead=!book.overhead;FlyCamera();fx.Play(3);}
         void FlyCamera()
@@ -280,6 +377,7 @@ namespace Dustfall
                 }
                 if(z<=0){
                     baseHp=Max(0,baseHp-Penalty[e.type]);chain=0;fx.Boom(e.Center,1);
+                    Rumble(.55f,.22f,.2f);
                     Remove(e);warning=1.5f;continue;
                 }
                 if((e.next-=step)<=0&&z<94){
@@ -295,7 +393,7 @@ namespace Dustfall
                     continue;
                 }
                 hazards.RemoveAt(j);fx.Boom(a.pos+Vector3.up*2,.78f);
-                if(Inside(a)){hull=Max(0,hull-14);hurt=1;chain=0;fx.Play(2);}
+                if(Inside(a)){hull=Max(0,hull-14);hurt=1;chain=0;fx.Play(2);Rumble(.7f,.3f,.25f);}
             }
             aim=Pick(auto&&!fire);
             fireDelay=Max(-dt,fireDelay-dt);
@@ -317,10 +415,11 @@ namespace Dustfall
         Foe Pick(bool auto)
         {
             Foe best=null;float closest=float.MaxValue;
+            float hitPad=PadUI?1.35f:TouchUI?1.45f:1f;
             foreach(var e in enemies){
                 Vector3 s=Project(e.Center);
                 float dist=auto?e.tr.position.z:Vector2.Distance(pointer,s);
-                if(!auto&&(s.z<=0||dist>Screen.height*(book.overhead?.066f:.067f)+Screen.height*(book.overhead?.012f:2.2f/Max(1,s.z))))continue;
+                if(!auto&&(s.z<=0||dist>(Screen.height*(book.overhead?.066f:.067f)+Screen.height*(book.overhead?.012f:2.2f/Max(1,s.z)))*hitPad))continue;
                 if(dist<closest){best=e;closest=dist;}
             }
             return best;
@@ -334,6 +433,7 @@ namespace Dustfall
             fx.Ray(start,end,color,.237f);fx.Ray(start,end,0xfff7d3,.082f);
             fx.Emit(fx.glow,end,Vector3.up,5,.21f,color);
             fx.Play(0,.29f);
+            Rumble(.04f,.14f,.04f);
             if(aim==null){precision=0;return;}
             if(manual){
                 precision=Min(precision+1,24);
@@ -350,6 +450,7 @@ namespace Dustfall
             int pts=(e.type==4?1000:100)*chain;
             run.score+=pts;run.kills++;
             if(!tumble)fx.Boom(e.Center,e.type==4?2f:1);
+            Rumble(e.type==4?.85f:.26f,e.type==4?.65f:.32f,e.type==4?.35f:.11f);
             popups.Add(new Popup{pos=e.Center,text="+"+pts,left=1.26f});
             if(tumble){
                 falling.Add(new Falling{body=e.tr,velocity=V(Sin(e.phase)*3,1.4f,-4.4f),spin=V(210+Cos(e.phase)*71,183,Sin(e.phase)*292+75)});
@@ -361,6 +462,7 @@ namespace Dustfall
         void Special()
         {
             cooldown=Fleet.Cooldown(Id);notice=Fleet.Power[Id%4].ToUpperInvariant();noticeTime=1.14f;fx.Play(5);
+            Rumble(.42f,.52f,.22f);
             origin=pos;shock=.85f;
             switch(Id%4){
                 case 0:foreach(var e in enemies.ToArray())Damage(e,145);break;

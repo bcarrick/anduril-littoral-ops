@@ -1,7 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-app="$PWD/Builds/Dustfall Atlas Studio.app/Contents/MacOS/Dustfall"
+app="$PWD/Builds/Dustfall Atlas Studio.app/Contents/MacOS/Dustfall Atlas"
+if [ ! -x "$app" ]; then
+  app="$PWD/Builds/Dustfall Atlas Studio.app/Contents/MacOS/Dustfall"
+fi
 if [ ! -x "$app" ]; then
   echo 'Build the Mac app with Unity first.' >&2
   exit 1

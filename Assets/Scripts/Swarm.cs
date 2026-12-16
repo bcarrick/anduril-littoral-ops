@@ -36,7 +36,9 @@ namespace Dustfall
                 e.tr.position=V(lane,7.4f+Sin(i)*2,z+Abs(lane)*.48f);
                 e.next=5+i*.48f;
             }
-            flights++;notice="DRONE WAVE    /    Q   SKY PULSE";noticeTime=2.4f;
+            flights++;
+            notice=PadUI?"DRONE WAVE    /    △  SKY PULSE":TouchUI?"DRONE WAVE    /    TAP PULSE":"DRONE WAVE    /    Q   SKY PULSE";
+            noticeTime=2.4f;
         }
         void SkyPulse(){
             if(pulseTimer>0)return;
@@ -50,6 +52,7 @@ namespace Dustfall
             if(count==0){notice="NO DRONES IN PLAY";return;}
             notice="SKY PULSE   /   "+count+" DRONES";
             pulseAt=pos;pulseTimer=12;flare=1.1f;fx.Play(5);
+            Rumble(.48f,.62f,.26f);
         }
         void SwarmTick(float step,float dt)
         {
@@ -60,7 +63,6 @@ namespace Dustfall
                 float r=1+(1.1f-flare)*78;
                 for(int i=0;i<3;i++)fx.Ring(pulseAt+YUp(i+.3f),r+i,0x37cbff,.26f);
             }
-            if(!qa&&Input.GetKeyDown(KeyCode.Q))SkyPulse();
             if((spawned>=3&&flights==0)||(run.wave>=2&&flights==1&&spawned>=waves[run.wave-1].Length-4))SpawnSwarm(59);
         }
         static Vector3 YUp(float h)=>Vector3.up*h;
