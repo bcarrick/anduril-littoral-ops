@@ -76,7 +76,7 @@ namespace Dustfall
             Tech((photoIndex+1)+"    /    "+active.photos.Length,W*.5f,H-66,White,1,17);
             if(Tool("left",W*.5f-104,H-66))Photo(-1);
             if(Tool("right",W*.5f+104,H-66))Photo(1);
-            if(Flat(PadUI?"✕   COMPARE IN 3D":"B   COMPARE IN 3D",W-L-229,H-66,229))PinReference();
+            if(Flat(PadUI?PadTag(PadSouth)+"COMPARE IN 3D":"B   COMPARE IN 3D",W-L-229,H-66,229))PinReference();
         }
         void DrawAcademy(){
             if(showing){DrawTour();return;}if(indexOpen){Sources();return;}
@@ -128,9 +128,9 @@ namespace Dustfall
                     Text(active.product,40,43,23,White,true);
                     string tabLbl=(PadUI?"▲  ":"TAB  ")+DisplayTitle.ToUpperInvariant();
                     if(Flat(tabLbl,238,44,258,alternate)){ChangeActivity();return;}
-                    if(Flat(PadUI?"CREATE  SOURCES":"J   SOURCES",506,44,PadUI?154:134)){indexOpen=true;sourceSelection=chapter;return;}
+                    if(Flat(PadUI?PadTag(PadSelect,"  ")+"SOURCES":"J   SOURCES",506,44,PadUI?154:134)){indexOpen=true;sourceSelection=chapter;return;}
                     if(Tool("cross",W-40,44)){LessonBack();return;}
-                    if(Flat(PadUI?"✕   PLAY":"ENTER   PLAY",W-244,44,166,PadUI)){Catalog(chapter,Lesson.Challenge);return;}
+                    if(Flat(PadUI?PadTag(PadSouth)+"PLAY":"ENTER   PLAY",W-244,44,166,PadUI)){Catalog(chapter,Lesson.Challenge);return;}
                     float rx=W-254;
                     if(showLocalRefs){
                         rx-=137;
@@ -138,7 +138,7 @@ namespace Dustfall
                         rx-=10;
                     }
                     rx-=172;
-                    if(Flat(notesOpen?(PadUI?"△   CLOSE":"I   CLOSE"):(PadUI?"△   NOTES":"I   FIELD NOTES"),rx,44,172,notesOpen)){if(comparePhoto)CloseReference();notesOpen=!notesOpen;}
+                    if(Flat(notesOpen?(PadUI?PadTag(PadNorth)+"CLOSE":"I   CLOSE"):(PadUI?PadTag(PadNorth)+"NOTES":"I   FIELD NOTES"),rx,44,172,notesOpen)){if(comparePhoto)CloseReference();notesOpen=!notesOpen;}
                     if(showLocalRefs){
                         rx-=158;
                         if(Flat(comparePhoto?"B   UNPIN":"B   COMPARE",rx,44,150,comparePhoto)){
@@ -163,15 +163,15 @@ namespace Dustfall
                         Pose(0);
                         if(Event.current.type==EventType.MouseUp||!Input.GetMouseButton(0))scrubbing=false;
                     }
-                    if(Flat(PadUI?(stopped?"□  PLAY":"□  PAUSE"):(stopped?"PLAY":"PAUSE"),left,y+43,PadUI?112:94))stopped=!stopped;
+                    if(Flat(PadUI?(stopped?PadTag(PadWest,"  ")+"PLAY":PadTag(PadWest,"  ")+"PAUSE"):(stopped?"PLAY":"PAUSE"),left,y+43,PadUI?112:94))stopped=!stopped;
                     if(Flat((PadUI?"▼ ":"")+rate.ToString("0.##")+"×",left+(PadUI?119:101),y+43,PadUI?94:86))rate=rate==1?.25f:rate==.25f?.5f:rate==.5f?2:1;
                     if(!PadUI&&Flat("REPLAY",left+195,y+43,96)){story=0;stopped=false;}
-                    if(Flat(PadUI?(freeLook?"L3  FREE":"L3  ORBIT"):(freeLook?"F   FREE FLIGHT":"F   ORBIT"),right-(PadUI?354:396),y+43,PadUI?132:165))freeLook=!freeLook;
-                    if(Flat(PadUI?"R3  RESET":"R   RESET",right-(PadUI?214:223),y+43,PadUI?116:116))ResetView();
+                    if(Flat(PadUI?(freeLook?PadTag(PadL3,"  ")+"FREE":PadTag(PadL3,"  ")+"ORBIT"):(freeLook?"F   FREE FLIGHT":"F   ORBIT"),right-(PadUI?354:396),y+43,PadUI?132:165))freeLook=!freeLook;
+                    if(Flat(PadUI?PadTag(PadR3,"  ")+"RESET":"R   RESET",right-(PadUI?214:223),y+43,PadUI?116:116))ResetView();
                     if(Tool("left",right-69,y+43)){Catalog(chapter-1,Lesson.Explore);return;}
                     if(Tool("right",right-13,y+43)){Catalog(chapter+1,Lesson.Explore);return;}
                     string barHint=PadUI
-                        ?(freeLook?"L-STICK FLY   R-STICK LOOK   L2/R2 ALT   L1/R1 CHAPTERS   ○ BACK":"STICKS ORBIT   L2/R2 ZOOM   ◀/▶ STAGES   L1/R1 CHAPTERS   OPTIONS HIDE   ○ BACK")
+                        ?(PadIsRemote?(freeLook?"SWIPE LOOK   MENU BACK":"SWIPE ORBIT   ◀/▶ STAGES   PLAY/PAUSE HIDE   MENU BACK"):freeLook?"L-STICK FLY   R-STICK LOOK   "+PadL2+"/"+PadR2+" ALT   "+PadL1+"/"+PadR1+" CHAPTERS   "+PadEast+" BACK":"STICKS ORBIT   "+PadL2+"/"+PadR2+" ZOOM   ◀/▶ STAGES   "+PadL1+"/"+PadR1+" CHAPTERS   "+PadStart+" HIDE   "+PadEast+" BACK")
                         :(freeLook?"DRAG TO LOOK    WASD TO FLY    Q / E FOR HEIGHT    SHIFT FOR SPEED":"DRAG TO ORBIT    SCROLL TO ZOOM    H TO HIDE    ESC FOR CHAPTERS");
                     Tech(barHint,cx-(PadUI?18:38),H-37,White,1,PadUI?13:15);
                 }
@@ -181,7 +181,8 @@ namespace Dustfall
         bool Flat(string s,float x,float y,float w,bool on=false){
             bool hot=Hover(x,y-21,w,42);
             Box(x,y-21,w,42,on?Orange:hot?A(Orange,.81f):Black(.69f));
-            Border(x,y-21,w,42,on?Orange:A(White,.26f));Tech(s,x+w*.5f,y,on||hot?Ink:White,1,IsPhone?14:15);
+            if(on)FocusRing(x,y-21,w,42);else Border(x,y-21,w,42,A(White,.26f));
+            Tech(s,x+w*.5f,y,on||hot?Ink:White,1,IsPhone?14:15);
             return Click(x,y-21,w,42);
         }
         void Library(){
@@ -211,10 +212,10 @@ namespace Dustfall
                 Icon("right",x+378,y+gap*.48f,19,on?Orange:Gray);
                 if(Click(x-14,y,w-27,gap-3)){Catalog(i,on?Lesson.Explore:Lesson.Catalog);return;}
             }
-            if(ActionButton(x-13,H-81,423,PadUI?"△   DUSTFALL / ARCADE":"DUSTFALL   /   ARCADE",false,"plane",53)){Show(ScreenId.Home);return;}
+            if(ActionButton(x-13,H-81,423,PadUI?PadTag(PadNorth)+"DUSTFALL / ARCADE":"DUSTFALL   /   ARCADE",false,"plane",53)){Show(ScreenId.Home);return;}
 
-            if(Flat(PadUI?"OPTIONS   GUIDED TOUR":"T   GUIDED TOUR   3:30",536,54,PadUI?240:252)){StartTour();return;}
-            if(Flat(PadUI?"CREATE   SOURCES":"J   PUBLIC SOURCES",PadUI?788:801,54,PadUI?196:212)){indexOpen=true;sourceSelection=chapter;return;}
+            if(Flat(PadUI?PadTag(PadStart,"   ")+"GUIDED TOUR":"T   GUIDED TOUR   3:30",536,54,PadUI?240:252)){StartTour();return;}
+            if(Flat(PadUI?PadTag(PadSelect,"   ")+"SOURCES":"J   PUBLIC SOURCES",PadUI?788:801,54,PadUI?196:212)){indexOpen=true;sourceSelection=chapter;return;}
 
             float toolRight=W-49f;
             if(CanQuit){if(Tool("power",toolRight,54))Application.Quit();toolRight-=58f;}
@@ -222,7 +223,7 @@ namespace Dustfall
             if(Tool(book.silent?"mute":"audio",toolRight,54))Sound();
 
             if(IsTV){
-                string padTag=hasGamepad?"PS5 CONTROLLER":"CONNECT PS5 CONTROLLER";
+                string padTag=hasGamepad?(Pad==PadKind.PlayStation?"PS5 CONTROLLER":"CONTROLLER CONNECTED"):"CONNECT CONTROLLER";
                 Box(toolRight-236,36,198,34,Black(.64f));
                 Border(toolRight-236,36,198,34,hasGamepad?A(Blue,.65f):A(Orange,.75f));
                 Tech(padTag,toolRight-137,53,hasGamepad?Blue:Orange,1,12);
@@ -235,14 +236,14 @@ namespace Dustfall
             Text("Illustrative 3D scenes",a+265,H-169,17,White);
 
             float btnW=Min(276f,(W-a-90f)*.5f);
-            if(Flat((PadUI?"L1  01 ":"01   ")+active.title,a,H-120,btnW,!alternate)&&alternate){ChangeActivity();return;}
-            if(Flat((PadUI?"R1  02 ":"02   ")+portfolio[chapter][4],a+btnW+10,H-120,btnW,alternate)&&!alternate){ChangeActivity();return;}
-            if(ActionButton(a,H-86,btnW,PadUI?"✕   EXPLORE IN 3D":"EXPLORE IN 3D",PadUI,"view",52,PadUI)){Catalog(chapter,Lesson.Explore);return;}
-            if(ActionButton(a+btnW+10,H-86,btnW,PadUI?"□   PLAY CHALLENGE":"PLAY CHALLENGE",false,"arrow",52)){Catalog(chapter,Lesson.Challenge);return;}
+            if(Flat((PadUI?PadTag(PadL1,"  01 "):"01   ")+active.title,a,H-120,btnW,!alternate)&&alternate){ChangeActivity();return;}
+            if(Flat((PadUI?PadTag(PadR1,"  02 "):"02   ")+portfolio[chapter][4],a+btnW+10,H-120,btnW,alternate)&&!alternate){ChangeActivity();return;}
+            if(ActionButton(a,H-86,btnW,PadUI?PadTag(PadSouth)+"EXPLORE IN 3D":"EXPLORE IN 3D",PadUI,"view",52,PadUI)){Catalog(chapter,Lesson.Explore);return;}
+            if(ActionButton(a+btnW+10,H-86,btnW,PadUI?PadTag(PadWest)+"PLAY CHALLENGE":"PLAY CHALLENGE",false,"arrow",52)){Catalog(chapter,Lesson.Challenge);return;}
             Tech((chapter+1).ToString("00")+"    /    "+syllabus.Length,W-44,H-64,Gray,2,16);
 
             if(PadUI)
-                Tech("D-PAD / L-STICK: CHAPTERS   ·   R-STICK: ORBIT   ·   L1/R1: SCENARIO   ·   ✕: EXPLORE   ·   □: CHALLENGE   ·   △: ARCADE",a,H-18,Gray,0,12);
+                Tech((PadIsRemote?"SWIPE: CHAPTERS   ·   CLICK: EXPLORE   ·   MENU: BACK":"D-PAD / L-STICK: CHAPTERS   ·   R-STICK: ORBIT   ·   "+PadL1+"/"+PadR1+": SCENARIO   ·   "+PadSouth+": EXPLORE   ·   "+PadWest+": CHALLENGE   ·   "+PadNorth+": ARCADE"),a,H-18,Gray,0,12);
         }
         void LibraryPhone(){
             float railW=Clamp(W*.38f,350f,430f);
@@ -314,23 +315,23 @@ namespace Dustfall
                 Pic(down,uiFullX,uiFullY,uiFullW,(IsPhone?104:176)-uiFullY,Black(IsPhone?.78f:.91f));
                 Text(active.product+"  ·  "+DisplayTitle,IsPhone?18:41,IsPhone?26:39,IsPhone?20:23,White,true);
                 if(!IsPhone||notesOpen)
-                    Text(notesOpen?ActivityGoal:ActivityGuide,IsPhone?18:41,IsPhone?58:78,IsPhone?16:19,White);
+                    Text(notesOpen?ActivityGoal:InputGuide,IsPhone?18:41,IsPhone?58:78,IsPhone?16:19,White);
                 if(IsPhone){
                     if(Flat(notesOpen?"HIDE BRIEF":"BRIEF",W-226,28,116,notesOpen))notesOpen=!notesOpen;
                     if(Flat("PAUSE",W-102,28,88)){stopped=true;challengePauseFocus=0;}
                 }else if(PadUI){
-                    Tech("CREATE  BRIEF     OPTIONS  PAUSE     ○  CHAPTERS",W-40,42,White,2,14);
+                    Tech((PadIsRemote?"CLICK  BRIEF     PLAY/PAUSE  PAUSE     MENU  CHAPTERS":PadTag(PadSelect,"  ")+"BRIEF     "+PadStart+"  PAUSE     "+PadEast+"  CHAPTERS"),W-40,42,White,2,14);
                 }else{
                     Tech("I   BRIEF     H   HIDE     P   PAUSE     ESC   CHAPTERS",W-44,42,White,2);
                 }
             }
             string hint="";
-            string actKey=PadUI?"✕ / R2":TouchUI?"TAP":"SPACE";
+            string actKey=PadUI?PadAction:TouchUI?"TAP":"SPACE";
             switch(chapter){
                 case 0:
                     hint=Abs(Phase*3-gate-.5f)<.165f?(actKey+"   Take photograph"):new[]{"Water tower","Bridge","Reservoir"}[LandmarkIndex];break;
                 case 1:hint=Abs(progress-9-18*gate)<3.15f?(alternate?("Hold "+actKey+"   Collect sample"):("Hold "+actKey+"   Deliver parcel")):"Follow the next island";break;
-                case 2:if(help)hint=PadUI?"L-Stick / D-Pad   Steer through rings":TouchUI?"Hold LEFT or RIGHT to steer":"A    Left                  D    Right";break;
+                case 2:if(help)hint=PadUI?(PadIsRemote?"Swipe left / right   Steer through rings":"L-Stick / D-Pad   Steer through rings"):TouchUI?"Hold LEFT or RIGHT to steer":"A    Left                  D    Right";break;
                 case 3:
                     Box(cx-177,H-(IsPhone?102:58),354,4,A(White,.48f));Box(cx-49,H-(IsPhone?104:60),98,8,Blue);
                     Box(cx+168*Trolley-3,H-(IsPhone?111:67),6,22,White);
@@ -341,7 +342,7 @@ namespace Dustfall
                 case 7:hint=marks==6?"Teams returning":"Request    "+relief[Request];break;
                 case 8:case 9:
                     hint=(chapter==8?char.ToUpper(bands[marks][0])+bands[marks].Substring(1)+" lighthouse":framesWanted[marks])+"      /      "+FrameHelp();break;
-                case 10:hint=holdFor>0?"Ridge aligned":alternate?(PadUI?"□ Left pair   ✕ Right pair   △ Both ends":"1   Left pair     2   Right pair     3   Both ends"):(PadUI?"Press □, ✕ or △ to flip a panel":"Flip a tile with 1, 2 or 3");break;
+                case 10:hint=holdFor>0?"Ridge aligned":alternate?(PadUI?(PadIsRemote?"Tap a pair below":PadWest+" Left pair   "+PadSouth+" Right pair   "+PadNorth+" Both ends"):"1   Left pair     2   Right pair     3   Both ends"):(PadUI?(PadIsRemote?"Tap a panel below to flip it":"Press "+PadWest+", "+PadSouth+" or "+PadNorth+" to flip a panel"):"Flip a tile with 1, 2 or 3");break;
                 case 11:hint=alternate?"Match the black bars to a bay":"Bay "+(Bay+1)+"    /    "+bands[Bay]+" stripe";break;
             }
 
@@ -353,7 +354,7 @@ namespace Dustfall
                 float totalW=n*bw+(n-1)*gap;
                 float startX=cx-totalW*.5f;
                 float btnY=H-(IsPhone?34f:36f);
-                string[] padGlyphs=n==2?new[]{"□ / L1","✕ / R1"}:new[]{"□","✕","△"};
+                string[] padGlyphs=PadIsRemote?new[]{"","",""}:n==2?new[]{PadWest+" / "+PadL1,PadSouth+" / "+PadR1}:new[]{PadWest,PadSouth,PadNorth};
                 for(int k=0;k<n;k++){
                     string cap;
                     if(chapter==4)cap=new[]{"ECO","NORMAL","HIGH"}[k];
@@ -436,9 +437,9 @@ namespace Dustfall
             x+=40;y+=44;
             Tech(active.product.ToUpperInvariant()+"   /   "+DisplayTitle.ToUpperInvariant(),x,y,Orange,0,14);
             Text("Paused",x,y+52,40,White,true);
-            if(ActionButton(x,y+106,bw,PadUI?"✕   RESUME":"RESUME",true,"arrow",56,PadUI&&challengePauseFocus==0)){stopped=false;return;}
-            if(ActionButton(x,y+174,bw,PadUI?"□   RESTART":"RESTART CHALLENGE",false,"arrow",56,PadUI&&challengePauseFocus==1)){Catalog(chapter,Lesson.Challenge);return;}
-            if(ActionButton(x,y+242,bw,PadUI?"○   CHAPTERS":"BACK TO CHAPTERS",false,"left",56,PadUI&&challengePauseFocus==2)){Catalog(chapter);return;}
+            if(ActionButton(x,y+106,bw,PadUI?PadTag(PadSouth)+"RESUME":"RESUME",true,"arrow",56,PadUI&&challengePauseFocus==0)){stopped=false;return;}
+            if(ActionButton(x,y+174,bw,PadUI?PadTag(PadWest)+"RESTART":"RESTART CHALLENGE",false,"arrow",56,PadUI&&challengePauseFocus==1)){Catalog(chapter,Lesson.Challenge);return;}
+            if(ActionButton(x,y+242,bw,PadUI?PadTag(PadEast)+"CHAPTERS":"BACK TO CHAPTERS",false,"left",56,PadUI&&challengePauseFocus==2)){Catalog(chapter);return;}
         }
         void ResultCard(){
             if(chapter==0||chapter==8||chapter==9){
@@ -457,8 +458,8 @@ namespace Dustfall
                     Tech(chapter==0?new[]{"WATER TOWER","BRIDGE","RESERVOIR"}[k]:chapter==8?bands[k].ToUpperInvariant()+" LIGHTHOUSE":framesWanted[k].ToUpperInvariant(),a,topY+thumbH+24,White,0,IsPhone?13:14);
                 }
                 float by=topY+thumbH+54;
-                if(ActionButton(margin,by,IsPhone?230:278,PadUI?(cleared?"✕   NEXT CHAPTER":"✕   RETRY"):(cleared?"NEXT CHAPTER":"RETRY"),true,"arrow",IsPhone?54:62,PadUI)){Catalog(cleared?chapter+1:chapter,cleared?Lesson.Explore:Lesson.Challenge);return;}
-                if(ActionButton(margin+(IsPhone?244:300),by,IsPhone?210:261,PadUI?"○   CHAPTERS":"CHAPTERS",false,"left",IsPhone?54:62))Catalog(chapter);
+                if(ActionButton(margin,by,IsPhone?230:278,PadUI?(cleared?PadTag(PadSouth)+"NEXT CHAPTER":PadTag(PadSouth)+"RETRY"):(cleared?"NEXT CHAPTER":"RETRY"),true,"arrow",IsPhone?54:62,PadUI)){Catalog(cleared?chapter+1:chapter,cleared?Lesson.Explore:Lesson.Challenge);return;}
+                if(ActionButton(margin+(IsPhone?244:300),by,IsPhone?210:261,PadUI?PadTag(PadEast)+"CHAPTERS":"CHAPTERS",false,"left",IsPhone?54:62))Catalog(chapter);
                 return;
             }
             float pw=Min(674f,W-48f),ph=Min(422f,H-48f);
@@ -466,10 +467,10 @@ namespace Dustfall
             Tech(active.product.ToUpperInvariant()+"    /    "+DisplayTitle.ToUpperInvariant(),x,y,Orange);
             Text(cleared?"Chapter complete":"Try another pass",x-2,y+62,IsPhone?34:42,White,true);
             Text(cleared?"Study complete":ActivityGoal,x,y+116,16,Blue);
-            WrapText(cleared?active.idea:ActivityGuide,x,y+158,pw-76,17,Gray,23);
+            WrapText(cleared?active.idea:InputGuide,x,y+158,pw-76,17,Gray,23);
             float bw=(pw-92f)*.5f;
-            if(ActionButton(x,y+ph-120,bw,PadUI?(cleared?"✕   NEXT CHAPTER":"✕   RETRY"):(cleared?"NEXT CHAPTER":"RETRY"),true,"arrow",56,PadUI)){if(cleared)Catalog(chapter+1);else Catalog(chapter,Lesson.Challenge);return;}
-            if(ActionButton(x+bw+16,y+ph-120,bw,PadUI?"○   CHAPTERS":"CHAPTERS",false,"left",56))Catalog(chapter);
+            if(ActionButton(x,y+ph-120,bw,PadUI?(cleared?PadTag(PadSouth)+"NEXT CHAPTER":PadTag(PadSouth)+"RETRY"):(cleared?"NEXT CHAPTER":"RETRY"),true,"arrow",56,PadUI)){if(cleared)Catalog(chapter+1);else Catalog(chapter,Lesson.Challenge);return;}
+            if(ActionButton(x+bw+16,y+ph-120,bw,PadUI?PadTag(PadEast)+"CHAPTERS":"CHAPTERS",false,"left",56))Catalog(chapter);
         }
     }
 }

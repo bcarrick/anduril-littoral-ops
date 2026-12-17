@@ -142,11 +142,16 @@ namespace Dustfall
         bool ActionButton(float x,float y,float w,string caption,bool primary=true,string icon="arrow",float h=62,bool focused=false)
         {
             bool over=Hover(x,y,w,h)||focused;
-            Color fg=primary?Ink:White;
-            Box(x,y,w,h,primary?(over?Paint(0xffa15c):Orange):(focused?A(Orange,.28f):over?A(White,.2f):A(White,.072f)));
+            bool dimPrimary=primary&&PadUI&&!focused;
+            Color fg=focused?Ink:primary?(dimPrimary?White:Ink):White;
+            if(focused)Box(x,y,w,h,Orange);
+            else if(dimPrimary)Box(x,y,w,h,A(Orange,over?.34f:.16f));
+            else Box(x,y,w,h,primary?(over?Paint(0xffa15c):Orange):(over?A(White,.2f):A(White,.072f)));
             if(focused){
-                Border(x-2,y-2,w+4,h+4,primary?White:Orange,2);
-                Box(x,y,5,h,primary?White:Orange);
+                FocusRing(x,y,w,h);
+                Box(x,y,6,h,White);
+            }else if(dimPrimary){
+                Border(x,y,w,h,A(Orange,over?.9f:.6f),2);
             }else if(!primary){
                 Border(x,y,w,h,A(White,over?.81f:.3f));
             }
@@ -235,7 +240,7 @@ namespace Dustfall
             float topY=IsPhone?38f:59f;
             float expX=L+(IsPhone?190f:231f);
             bool expFocus=PadUI&&homeFocus==5;
-            if(Flat(PadUI?"○  PRODUCT EXPLORER":"PRODUCT EXPLORER",expX,topY,PadUI?236:211,expFocus)){Catalog(chapter);return;}
+            if(Flat(PadUI?PadTag(PadEast,"  ")+"PRODUCT EXPLORER":"PRODUCT EXPLORER",expX,topY,PadUI?236:211,expFocus)){Catalog(chapter);return;}
 
             float right=W-L,mid=H*(IsPhone?.42f:.439f),baseLine=H-(IsPhone?58f:78f);
             float toolRight=right-10f;
@@ -246,9 +251,9 @@ namespace Dustfall
             Box(prof+12,topY-13,1,26,A(White,.39f));
 
             bool profFocus=PadUI&&homeFocus==4;
-            if(profFocus)Border(prof-248,topY-22,252,44,Orange,2);
+            if(profFocus){Box(prof-248,topY-22,252,44,Orange);FocusRing(prof-248,topY-22,252,44);}
             if(Click(prof-248,topY-22,252,44)){AskName(false);return;}
-            var col=Hover(prof-248,topY-22,252,44)||profFocus?Orange:White;
+            var col=profFocus?Ink:Hover(prof-248,topY-22,252,44)?Orange:White;
             Icon("edit",prof-5,topY,16,col);
             Text(book.pilot.Length==0?"Set callsign":book.pilot,prof-25,topY,IsPhone?16:18,col,true,2);
 
@@ -257,10 +262,10 @@ namespace Dustfall
             Pic(title,L,mid-(IsPhone?68:83),IsPhone?390:514,IsPhone?60:79,White);
             Text("Defend Red Basin outpost against four waves",L+3,mid+(IsPhone?26:42),IsPhone?18:22,White);
             Text("of Ashen Combine armor.",L+3,mid+(IsPhone?52:74),IsPhone?18:22,White);
-            if(ActionButton(L+2,mid+(IsPhone?88:127),IsPhone?280:320,PadUI?"✕   LAUNCH MISSION":"LAUNCH MISSION",true,"arrow",IsPhone?56:68,PadUI&&homeFocus==0)){Confirm();return;}
+            if(ActionButton(L+2,mid+(IsPhone?88:127),IsPhone?280:320,PadUI?PadTag(PadSouth)+"LAUNCH MISSION":"LAUNCH MISSION",true,"arrow",IsPhone?56:68,PadUI&&homeFocus==0)){Confirm();return;}
 
             Box(L,baseLine-(IsPhone?36:47),W-2*L,1,A(White,.26f));
-            string[] names=PadUI?new[]{"□  Hangar","△  Leaderboard","OPTIONS  Controls"}:new[]{"Hangar","Leaderboard","Controls"};
+            string[] names=PadUI?new[]{PadTag(PadWest,"  ")+"Hangar",PadTag(PadNorth,"  ")+"Leaderboard",PadTag(PadStart,"  ")+"Controls"}:new[]{"Hangar","Leaderboard","Controls"};
             string[] icons={"plane","cup","controls"};
             float[] starts=IsPhone?new[]{0f,155f,355f,515f}:PadUI?new[]{0f,210f,465f,720f}:new[]{0f,179f,409f,598f};
             for(int k=0;k<3;k++){
@@ -268,9 +273,9 @@ namespace Dustfall
                 if(k!=0)Box(x-22,baseLine-14,1,28,A(White,.31f));
                 bool focusedItem=PadUI&&homeFocus==k+1;
                 bool over=Hover(x-10,baseLine-28,w,56)||focusedItem;
-                if(focusedItem){Box(x-10,baseLine-26,w,52,A(Orange,.18f));Border(x-10,baseLine-26,w,52,Orange,2);}
-                Icon(icons[k],x+14,baseLine,IsPhone?22:26,over?Orange:White);
-                Text(names[k],x+40,baseLine,IsPhone?18:20,over?Orange:White,true);
+                if(focusedItem){Box(x-10,baseLine-26,w,52,Orange);FocusRing(x-10,baseLine-26,w,52);}
+                Icon(icons[k],x+14,baseLine,IsPhone?22:26,focusedItem?Ink:over?Orange:White);
+                Text(names[k],x+40,baseLine,IsPhone?18:20,focusedItem?Ink:over?Orange:White,true);
                 if(Click(x-10,baseLine-28,w,56)){previous=ScreenId.Home;Show(k==0?ScreenId.Hangar:k==1?ScreenId.Board:ScreenId.Guide);return;}
             }
             Tech("ACTIVE CRAFT",right-145,baseLine,Gray,2,13);
@@ -284,7 +289,7 @@ namespace Dustfall
             float topY=IsPhone?38f:59f;
             Box(L+(IsPhone?186:218),topY-15,1,30,A(White,.32f));Tech(section,L+(IsPhone?204:245),topY,Gray);
             bool over=Hover(W-L-135,topY-24,140,48);
-            Text(PadUI?"○  BACK":"BACK",W-L-43,topY,16,over?Orange:White,true,2);
+            Text(PadUI?PadTag(PadEast,"  ")+"BACK":"BACK",W-L-43,topY,16,over?Orange:White,true,2);
             Icon("cross",W-L-13,topY,IsPhone?21:25,over?Orange:White);
             if(Click(W-L-135,topY-24,140,48))Back();
         }
@@ -310,13 +315,13 @@ namespace Dustfall
             Text(Fleet.Power[preview%4],L,div2+(IsPhone?30:43),IsPhone?22:26,Paint(Fleet.Trim[preview]),true);
             WrapText(Fleet.Description[preview%4],L,div2+(IsPhone?60:84),345,IsPhone?15:17,White,22);
             float eqY=IsPhone?H-74:y+440;
-            if(ActionButton(L,eqY,338,Id==preview?(PadUI?"✕   EQUIPPED":"EQUIPPED"):(PadUI?"✕   EQUIP CRAFT":"EQUIP CRAFT"),true,"arrow",IsPhone?54:62,PadUI))Confirm();
+            if(ActionButton(L,eqY,338,Id==preview?(PadUI?PadTag(PadSouth)+"EQUIPPED":"EQUIPPED"):(PadUI?PadTag(PadSouth)+"EQUIP CRAFT":"EQUIP CRAFT"),true,"arrow",IsPhone?54:62,PadUI))Confirm();
 
             float c=W*(IsPhone?.69f:.649f),b=H-(IsPhone?68:113);
             if(ActionButton(c-151,b-28,57,"",false,"left",56))Select(-1);
             if(ActionButton(c+94,b-28,57,"",false,"right",56))Select(1);
             Tech((preview+1).ToString("00")+"  /  22",c,b,White,1,18);
-            Tech(PadUI?"L1 / R1: BROWSE   ·   R-STICK: ROTATE":"DRAG TO ROTATE",c,b+(IsPhone?44:57),Gray,1,13);
+            Tech(PadUI?(PadIsRemote?"SWIPE: ROTATE":PadL1+" / "+PadR1+": BROWSE   ·   R-STICK: ROTATE"):"DRAG TO ROTATE",c,b+(IsPhone?44:57),Gray,1,13);
         }
         void Panel(float w,float h,out float x,out float y)
         {
@@ -348,7 +353,7 @@ namespace Dustfall
         {
             float pw=700f,ph=560f;
             Panel(pw,ph,out float x,out float y);
-            Tech("PILOT PROFILE  ·  PS5 CONTROLLER",x+36,y+38,Orange,0,14);
+            Tech("PILOT PROFILE  ·  "+PadName,x+36,y+38,Orange,0,14);
             Text("Enter callsign",x+36,y+78,34,White,true);
 
             var fieldR=new Rect(x+36,y+112,pw-72,56);
@@ -375,11 +380,11 @@ namespace Dustfall
 
             float actY=gy+5*(cellH+gap)+8;
             float bw=(pw-72-20)/3f;
-            if(ActionButton(gx,actY,bw,"△  PRESET",false,"",52,kbRow==5&&kbCol==0))editName=PresetCallsigns[presetIndex++%PresetCallsigns.Length];
-            if(ActionButton(gx+bw+10,actY,bw,"□  DELETE",false,"",52,kbRow==5&&kbCol==1)&&editName.Length>0)editName=editName.Substring(0,editName.Length-1);
-            if(ActionButton(gx+2*(bw+10),actY,bw,startAfterName?"✕  LAUNCH":"✕  SAVE",true,"arrow",52,kbRow==5&&kbCol==2)&&!string.IsNullOrWhiteSpace(editName))Confirm();
+            if(ActionButton(gx,actY,bw,PadTag(PadNorth,"  ")+"PRESET",false,"",52,kbRow==5&&kbCol==0))editName=PresetCallsigns[presetIndex++%PresetCallsigns.Length];
+            if(ActionButton(gx+bw+10,actY,bw,PadTag(PadWest,"  ")+"DELETE",false,"",52,kbRow==5&&kbCol==1)&&editName.Length>0)editName=editName.Substring(0,editName.Length-1);
+            if(ActionButton(gx+2*(bw+10),actY,bw,PadTag(PadSouth,"  ")+(startAfterName?"LAUNCH":"SAVE"),true,"arrow",52,kbRow==5&&kbCol==2)&&!string.IsNullOrWhiteSpace(editName))Confirm();
 
-            Tech("D-PAD: MOVE   ·   ✕: TYPE   ·   □: DELETE   ·   △: PRESET   ·   OPTIONS: DONE   ·   ○: CANCEL",x+pw*.5f,y+ph-18,Gray,1,12);
+            Tech((PadIsRemote?"SWIPE: MOVE   ·   CLICK: TYPE   ·   PLAY/PAUSE: DONE   ·   MENU: CANCEL":"D-PAD: MOVE   ·   "+PadSouth+": TYPE   ·   "+PadWest+": DELETE   ·   "+PadNorth+": PRESET   ·   "+PadStart+": DONE   ·   "+PadEast+": CANCEL"),x+pw*.5f,y+ph-18,Gray,1,12);
         }
         void CallsignPhone()
         {

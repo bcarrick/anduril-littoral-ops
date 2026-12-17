@@ -21,24 +21,24 @@ namespace Dustfall
         float PhotoRange=>chapter==8?(alternate?11.8f:5.7f):marks==0?10:marks==1?8.7f:4.37f;
         bool Framed=>!freeLook&&Abs(DeltaAngle(angle,PhotoYaw))<9&&Abs(elev-PhotoElev)<9&&Abs(distance-PhotoRange)<(chapter==8?2.85f:1.95f);
         string FrameHelp(){
-            if(freeLook)return PadUI?"L3   Return to orbit for photograph":"F   Return to orbit for the photograph";
+            if(freeLook)return PadUI?(PadIsRemote?"Return to orbit for photograph":PadL3+"   Return to orbit for photograph"):"F   Return to orbit for the photograph";
             float dx=DeltaAngle(angle,PhotoYaw);
             if(Abs(dx)>=9){
-                if(PadUI)return dx<0?"L-Stick   Orbit left":"L-Stick   Orbit right";
+                if(PadUI)return (PadIsRemote?"Swipe   Orbit ":"L-Stick   Orbit ")+(dx<0?"left":"right");
                 if(TouchUI)return dx<0?"Drag left to orbit":"Drag right to orbit";
                 return dx<0?"A   Orbit left":"D   Orbit right";
             }
             if(Abs(elev-PhotoElev)>=9){
-                if(PadUI)return elev<PhotoElev?"L-Stick Up   Raise viewpoint":"L-Stick Down   Lower viewpoint";
+                if(PadUI)return (PadIsRemote?"Swipe   ":"L-Stick ")+(elev<PhotoElev?"Up   Raise viewpoint":"Down   Lower viewpoint");
                 if(TouchUI)return elev<PhotoElev?"Drag down to raise view":"Drag up to lower view";
                 return elev<PhotoElev?"W   Raise your viewpoint":"S   Lower your viewpoint";
             }
             if(!Framed){
-                if(PadUI)return distance>PhotoRange?"R2   Zoom closer":"L2   Zoom back";
+                if(PadUI)return PadIsRemote?(distance>PhotoRange?"Zoom closer (controller)":"Zoom back (controller)"):distance>PhotoRange?PadR2+"   Zoom closer":PadL2+"   Zoom back";
                 if(TouchUI)return distance>PhotoRange?"Pinch in or tap + to zoom closer":"Pinch out or tap - to zoom back";
                 return distance>PhotoRange?"Scroll up to move closer":"Scroll down to move back";
             }
-            if(PadUI)return "✕   Take photograph";
+            if(PadUI)return PadAction+"   Take photograph";
             if(TouchUI)return "Tap CAPTURE to take photograph";
             return "SPACE   Take photograph";
         }

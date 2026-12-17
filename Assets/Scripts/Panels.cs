@@ -23,7 +23,7 @@ namespace Dustfall
             string[] keys;
             string[] desc;
             if(PadUI){
-                keys=new[]{"L-STICK","R-STICK","R2","✕ (HOLD)","L2 / L3","□ / R1","△ / L1","R3 / OPTIONS"};
+                keys=PadIsRemote?new[]{"TOUCH","—","—","CLICK","—","—","—","PLAY/PAUSE"}:new[]{"L-STICK","R-STICK",PadR2,PadSouth+" (HOLD)",PadL2+" / "+PadL3,PadWest+" / "+PadR1,PadNorth+" / "+PadL1,PadR3+" / "+PadStart};
                 desc=new[]{"Fly across the valley","Aim targeting reticle","Manual fire (precision bonus)","Assisted auto-fire","Boost speed while moving","Use craft special ability","Sky Pulse (clear drones)","Switch view / Pause"};
             }else if(TouchUI){
                 keys=new[]{"LEFT PAD","FIRE","TAP FIELD","BOOST","ABILITY","PULSE","VIEW","PAUSE"};
@@ -45,11 +45,11 @@ namespace Dustfall
             float div2=div1+(IsPhone?230:288);
             Box(x,div2,gw,1,A(White,.25f));
             Text("Leave red circles before they close. Chain eliminations within 4.2 seconds for up to 5× bonus points.",x,div2+(IsPhone?26:35),IsPhone?16:20,Gray);
-            string pulseTip=PadUI?"Press △ or L1 to clear drone swarms with Sky Pulse. Clear wave four to unlock overtime."
+            string pulseTip=PadUI?(PadIsRemote?"Sky Pulse clears drone swarms (needs a game controller). Clear wave four to unlock overtime.":"Press "+PadNorth+" or "+PadL1+" to clear drone swarms with Sky Pulse. Clear wave four to unlock overtime.")
                 :TouchUI?"Tap PULSE to clear drone swarms with Sky Pulse. Clear wave four to unlock overtime."
                 :"Press Q to clear drone swarms with Sky Pulse. Clear wave four to unlock overtime.";
             Text(pulseTip,x,div2+(IsPhone?50:67),IsPhone?16:20,Gray);
-            if(ActionButton(x,IsPhone?H-72:div2+100,285,PadUI?"✕   GOT IT":"GOT IT",true,"arrow",IsPhone?52:62,PadUI))Back();
+            if(ActionButton(x,IsPhone?H-72:div2+100,285,PadUI?PadTag(PadSouth)+"GOT IT":"GOT IT",true,"arrow",IsPhone?52:62,PadUI))Back();
         }
         void Board()
         {
@@ -92,7 +92,7 @@ namespace Dustfall
                 Tech(r.overtime>0?"OT "+r.overtime:r.win?"WIN":r.wave+" / 4",x+dx[6],b,r.win?Blue:White,2,15);
             }
             float bottom=H-(IsPhone?34f:52f);
-            string foot=PadUI?"L1 / R1: CATEGORY   ·   ○: BACK":(book.results.Count+" RUNS SAVED ON THIS "+DeviceLabel.ToUpperInvariant());
+            string foot=PadUI?(PadIsRemote?"MENU: BACK":PadL1+" / "+PadR1+": CATEGORY   ·   "+PadEast+": BACK"):(book.results.Count+" RUNS SAVED ON THIS "+DeviceLabel.ToUpperInvariant());
             Tech(foot,x,bottom,Gray,0,13);
             if(leaders.Length>rowsPerPage){
                 if(boardPage>0&&Tool("left",x+bw-150,bottom))boardPage--;
@@ -109,7 +109,7 @@ namespace Dustfall
             Tech(run.overtime>0?"OVERTIME  /  "+run.overtime:"WAVE 0"+run.wave+" / 04",x,y,Orange);
             Text("Paused",x,y+(IsPhone?44:58),IsPhone?36:48,White,true);
             float top=y+(IsPhone?88:120);
-            if(ActionButton(x,top,bw,PadUI?"✕   RESUME":"RESUME",true,"arrow",bh,PadUI&&pauseFocus==0)){Confirm();return;}
+            if(ActionButton(x,top,bw,PadUI?PadTag(PadSouth)+"RESUME":"RESUME",true,"arrow",bh,PadUI&&pauseFocus==0)){Confirm();return;}
             if(ActionButton(x,top+gap,bw,"CONTROLS",false,"controls",bh,PadUI&&pauseFocus==1)){previous=page;Show(ScreenId.Guide);return;}
             if(ActionButton(x,top+gap*2,bw,book.overhead?"USE CHASE VIEW":"USE OVERHEAD VIEW",false,"view",bh,PadUI&&pauseFocus==2)){ChangeView();Save();}
             if(ActionButton(x,top+gap*3,bw,book.reducedMotion?"CAMERA SHAKE   /   OFF":"CAMERA SHAKE   /   ON",false,"",bh,PadUI&&pauseFocus==3)){book.reducedMotion=!book.reducedMotion;Save();}
@@ -138,12 +138,12 @@ namespace Dustfall
             Text(saveError?"Scores available for this session":extend?"Survival bonus   +"+(baseHp*20+hull*5).ToString("N0")+"     /     Keep scoring until the outpost falls.":"Score recorded on this "+DeviceLabel,x,d2+(IsPhone?30:42),IsPhone?16:19,White);
             float by=d2+(IsPhone?60:84);
             float half=(cw-16f)*.5f;
-            if(ActionButton(x,by,half,PadUI?(extend?"✕   OVERTIME":"✕   FLY AGAIN"):(extend?"OVERTIME":"FLY AGAIN"),true,"arrow",IsPhone?54:62,PadUI&&debriefFocus==0)){Confirm();return;}
-            if(ActionButton(x+half+16,by,half,PadUI?"□   LEADERBOARD":"LEADERBOARD",false,"cup",IsPhone?54:62,PadUI&&debriefFocus==1)){previous=page;Show(ScreenId.Board);return;}
+            if(ActionButton(x,by,half,PadUI?(extend?PadTag(PadSouth)+"OVERTIME":PadTag(PadSouth)+"FLY AGAIN"):(extend?"OVERTIME":"FLY AGAIN"),true,"arrow",IsPhone?54:62,PadUI&&debriefFocus==0)){Confirm();return;}
+            if(ActionButton(x+half+16,by,half,PadUI?PadTag(PadWest)+"LEADERBOARD":"LEADERBOARD",false,"cup",IsPhone?54:62,PadUI&&debriefFocus==1)){previous=page;Show(ScreenId.Board);return;}
             bool menuFocus=PadUI&&debriefFocus==2;
             bool hot=Hover(x+cw*.5f-115,by+(IsPhone?68:76),230,48)||menuFocus;
-            if(menuFocus)Border(x+cw*.5f-115,by+(IsPhone?68:76),230,48,Orange,2);
-            Text(PadUI?"○   MAIN MENU":"MAIN MENU",x+cw*.5f,by+(IsPhone?92:100),17,hot?Orange:White,true,1);
+            if(menuFocus){Box(x+cw*.5f-115,by+(IsPhone?68:76),230,48,Orange);FocusRing(x+cw*.5f-115,by+(IsPhone?68:76),230,48);}
+            Text(PadUI?PadTag(PadEast)+"MAIN MENU":"MAIN MENU",x+cw*.5f,by+(IsPhone?92:100),17,menuFocus?Ink:hot?Orange:White,true,1);
             if(Click(x+cw*.5f-115,by+(IsPhone?68:76),230,48))Home();
         }
         void Meter(string name,float x,float y,float w,int value,int total,Color c)
@@ -188,16 +188,16 @@ namespace Dustfall
                 }else{
                     Meter("OUTPOST",39,39,223,baseHp,100,baseHp<=30?Red:Blue);
                     Meter("HULL",39,H-66,223,hull,Fleet.Health(Id),hull<=30?Red:White);
-                    Tech((PadUI?"△  SKY PULSE    ":"Q  SKY PULSE    ")+(pulseTimer>0?CeilToInt(pulseTimer)+"s":"READY"),39,H-105,Blue,0,15);
-                    Tech((PadUI?"□  ":"E   ")+Fleet.Power[Id%4].ToUpperInvariant()+"   "+(cooldown>0?CeilToInt(cooldown)+"s":"READY"),W-39,H-62,White,2,15);
+                    Tech((PadUI?PadTag(PadNorth,"  ")+"SKY PULSE    ":"Q  SKY PULSE    ")+(pulseTimer>0?CeilToInt(pulseTimer)+"s":"READY"),39,H-105,Blue,0,15);
+                    Tech((PadUI?PadTag(PadWest,"  "):"E   ")+Fleet.Power[Id%4].ToUpperInvariant()+"   "+(cooldown>0?CeilToInt(cooldown)+"s":"READY"),W-39,H-62,White,2,15);
                 }
             }
             bool risk=hazards.Any(Inside);
             string cue=risk?"Move clear":warning>0?"Outpost hit":noticeTime>0?notice:intro>0?WaveName[run.wave-1]:
-                elapsed<8?(PadUI?"L-STICK Move   R-STICK Aim   R2 Fire   ✕ Auto   L2 Boost   □ Ability   △ Pulse   R3 View":
+                elapsed<8?(PadUI?(PadIsRemote?"SWIPE Move   CLICK Auto-fire   PLAY/PAUSE Pause   MENU Back":"L-STICK Move   R-STICK Aim   "+PadR2+" Fire   "+PadSouth+" Auto   "+PadL2+" Boost   "+PadWest+" Ability   "+PadNorth+" Pulse   "+PadR3+" View"):
                     TouchUI?"Left pad: Move   ·   Hold FIRE or tap enemies   ·   Boost / Ability / Pulse":
                     "WASD   Move      Space   Auto      Q   Sky pulse      E   Ability      C   View      H   Instruments"):
-                enemies.Any(e=>e.type>=5)&&pulseTimer<=0?(PadUI?"△ / L1    Sky pulse":TouchUI?"Tap PULSE for Sky Pulse":"Q    Sky pulse"):
+                enemies.Any(e=>e.type>=5)&&pulseTimer<=0?(PadUI?(PadIsRemote?"Sky pulse (controller)":PadNorth+" / "+PadL1+"    Sky pulse"):TouchUI?"Tap PULSE for Sky Pulse":"Q    Sky pulse"):
                 hull<=30?"Low hull":baseHp<=30?"Outpost critical":"";
             if(cue!=""){
                 float cueY=TouchUI?84f:H-42f;

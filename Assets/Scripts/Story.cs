@@ -53,7 +53,7 @@ namespace Dustfall
                 Box(left,y-3,46,6,j==n?Blue:A(White,.42f));
                 if(Click(left-2,y-14,50,28)){story=4+j*8;Pose(0);}
             }
-            WrapText(alternate?ActivityGuide:storyNotes[chapter][n],x,y+34,IsPhone?Min(400f,W*.44f):337,IsPhone?15:17,White,IsPhone?21:23);
+            WrapText(alternate?InputGuide:storyNotes[chapter][n],x,y+34,IsPhone?Min(400f,W*.44f):337,IsPhone?15:17,White,IsPhone?21:23);
         }
         void StripChart(float x,float y){
             for(int k=0;k<6;k++){

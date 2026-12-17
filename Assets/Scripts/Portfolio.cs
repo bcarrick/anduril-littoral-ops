@@ -106,16 +106,16 @@ namespace Dustfall
             Tech(sourceSelection<12?"ILLUSTRATIVE SCENARIOS":"RELATED CHAPTER",leftD,H-296,Blue,0,15);
             int subj=Subject(sourceSelection);
             float cardW=Min(360f,(W-leftD-76f)*.5f);
-            if(ActionButton(leftD,H-262,cardW,(PadUI?"✕   ":"")+syllabus[subj].title,true,"arrow",58,PadUI)){OpenSubject(false);return;}
+            if(ActionButton(leftD,H-262,cardW,(PadUI?PadTag(PadSouth):"")+syllabus[subj].title,true,"arrow",58,PadUI)){OpenSubject(false);return;}
             if(sourceSelection<=12){
-                if(ActionButton(leftD+cardW+16,H-262,cardW,(PadUI?"□   ":"")+portfolio[subj][4],false,"arrow",58)){OpenSubject(true);return;}
+                if(ActionButton(leftD+cardW+16,H-262,cardW,(PadUI?PadTag(PadWest):"")+portfolio[subj][4],false,"arrow",58)){OpenSubject(true);return;}
             }
             if(CanOpenUrls){
                 if(ActionButton(leftD,H-161,327,"OPEN PUBLIC SOURCE",false,"arrow",52))Application.OpenURL(r[3]);
             }else{
                 Tech(r[3],leftD,H-138,Gray,0,14);
             }
-            Text(PadUI?"D-PAD: SELECT   ·   ✕ / □: OPEN 3D SCENE   ·   ○: BACK":"Selected public information. Announcements describe plans as of their publication dates.",leftD,H-64,16,Gray);
+            Text(PadUI?(PadIsRemote?"SWIPE: SELECT   ·   CLICK: OPEN 3D SCENE   ·   MENU: BACK":"D-PAD: SELECT   ·   "+PadSouth+" / "+PadWest+": OPEN 3D SCENE   ·   "+PadEast+": BACK"):"Selected public information. Announcements describe plans as of their publication dates.",leftD,H-64,16,Gray);
         }
         void ChangeActivity(){
             alternate=!alternate;Catalog(chapter,lesson);

@@ -143,7 +143,7 @@ namespace Dustfall
             if(!qa&&(tourHold||tipTimer>0)){
                 Pic(down,uiFullX,uiFullY,uiFullW,(IsPhone?96:132)-uiFullY,Black(.87f));
                 float y=IsPhone?34f:49f;
-                if(Flat(PadUI?(tourHold?"□  RESUME":"□  PAUSE"):(tourHold?"RESUME":"PAUSE"),IsPhone?18:48,y,IsPhone?104:128))HoldTour();
+                if(Flat(PadUI?(tourHold?PadTag(PadWest,"  ")+"RESUME":PadTag(PadWest,"  ")+"PAUSE"):(tourHold?"RESUME":"PAUSE"),IsPhone?18:48,y,IsPhone?104:128))HoldTour();
                 if(Tool("left",IsPhone?148:211,y))JumpTour(sequence-1);
                 if(Tool("right",IsPhone?196:263,y)){if(sequence==13){EndTour(false);return;}JumpTour(sequence+1);}
                 if(IsPhone){
@@ -151,9 +151,9 @@ namespace Dustfall
                     if(Flat("TAKE CONTROL",W-226,y,166,true)){EndTour(true);return;}
                     if(Tool("cross",W-32,y)){EndTour(false);return;}
                 }else{
-                    string hint=PadUI?"□ PAUSE   L1/R1 CHAPTERS   △ CAPTIONS   ✕ EXPLORE   ○ EXIT":"SPACE   PAUSE     ARROWS   CHAPTERS     K   CAPTIONS";
+                    string hint=PadUI?(PadIsRemote?"PLAY/PAUSE PAUSE   ◀/▶ CHAPTERS   CLICK EXPLORE   MENU EXIT":PadWest+" PAUSE   "+PadL1+"/"+PadR1+" CHAPTERS   "+PadNorth+" CAPTIONS   "+PadSouth+" EXPLORE   "+PadEast+" EXIT"):"SPACE   PAUSE     ARROWS   CHAPTERS     K   CAPTIONS";
                     Tech(hint,317,y,White,0,15);
-                    if(Flat(PadUI?"✕   TAKE CONTROL":"TAKE CONTROL",W-321,y,218,PadUI)){EndTour(true);return;}
+                    if(Flat(PadUI?PadTag(PadSouth)+"TAKE CONTROL":"TAKE CONTROL",W-321,y,218,PadUI)){EndTour(true);return;}
                     if(Tool("cross",W-54,y)){EndTour(false);return;}
                 }
             }

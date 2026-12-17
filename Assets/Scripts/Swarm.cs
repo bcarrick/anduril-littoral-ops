@@ -37,7 +37,7 @@ namespace Dustfall
                 e.next=5+i*.48f;
             }
             flights++;
-            notice=PadUI?"DRONE WAVE    /    △  SKY PULSE":TouchUI?"DRONE WAVE    /    TAP PULSE":"DRONE WAVE    /    Q   SKY PULSE";
+            notice=PadUI?"DRONE WAVE    /    "+PadTag(PadNorth,"  ")+"SKY PULSE":TouchUI?"DRONE WAVE    /    TAP PULSE":"DRONE WAVE    /    Q   SKY PULSE";
             noticeTime=2.4f;
         }
         void SkyPulse(){
