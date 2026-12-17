@@ -213,7 +213,7 @@ namespace Dustfall
             if(lesson==Lesson.Catalog||lesson==Lesson.Explore){
                 if(Input.GetKeyDown(KeyCode.Tab)){ChangeActivity();return;}
                 if(Input.GetKeyDown(KeyCode.T)||(lesson==Lesson.Catalog&&gpStart)){StartTour(lesson==Lesson.Catalog?0:chapter+1);return;}
-                if(Input.GetKeyDown(KeyCode.J)||gpSelect){indexOpen=true;sourceSelection=chapter;return;}
+                if(Input.GetKeyDown(KeyCode.J)||gpSelect||(lesson==Lesson.Catalog&&gpL3)){indexOpen=true;sourceSelection=chapter;return;}
             }
             if(lesson==Lesson.Catalog){
                 if(Input.GetKeyDown(KeyCode.UpArrow)||navY<0){Catalog(chapter-1);fx.Play(3,.18f);return;}
@@ -262,7 +262,7 @@ namespace Dustfall
                     return;
                 }
                 if(!Trial&&(Input.GetKeyDown(KeyCode.Return)||Input.GetKeyDown(KeyCode.KeypadEnter)||gpConfirm)){Catalog(chapter,Lesson.Challenge);return;}
-                if(Input.GetKeyDown(KeyCode.I)||(!Trial&&gpTriangle)||(Trial&&!stopped&&gpSelect)){
+                if(Input.GetKeyDown(KeyCode.I)||(!Trial&&gpTriangle)||(Trial&&!stopped&&(gpSelect||gpL3))){
                     if(comparePhoto)CloseReference();notesOpen=!notesOpen;hideInfo=false;introFade=3;
                 }
                 if(!Trial&&hasLocalRefPack&&Input.GetKeyDown(KeyCode.V)&&active.photos.Length>0){Photo(0);return;}

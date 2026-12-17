@@ -49,28 +49,52 @@ namespace Dustfall
         public int frame,completed;
         public bool silent, overhead, reducedMotion;
         public List<Run> results = new List<Run>();
+        const string TvSaveKey = "dustfall_records_v1";
+        static bool UsePrefsStorage => Application.platform == RuntimePlatform.tvOS;
         public static string PathName => Path.Combine(Application.persistentDataPath, "dustfall-scores.json");
         public Run[] Ranked(int mode) => results.OrderByDescending(x => x.Value(mode)).ThenByDescending(x => x.score)
             .ThenByDescending(x => x.utc).GroupBy(x => x.name, StringComparer.OrdinalIgnoreCase).Select(x=>x.First()).ToArray();
         public static string Clean(string s) => new string((s??"").Where(c=>char.IsLetterOrDigit(c)||c=='-'||c=='_'||c==' ').Take(14).ToArray());
+        static Records Parse(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            var r = JsonUtility.FromJson<Records>(json);
+            if (r == null || r.results == null) return null;
+            r.frame = Mathf.Clamp(r.frame, 0, Fleet.Names.Length - 1);
+            r.pilot = Clean(r.pilot).Trim();
+            r.results.RemoveAll(x => x == null || string.IsNullOrEmpty(x.name) || x.frame < 0 || x.frame >= Fleet.Names.Length);
+            return r;
+        }
         public static Records Load(string path)
         {
+            if (UsePrefsStorage)
+            {
+                try {
+                    var r = Parse(PlayerPrefs.GetString(TvSaveKey, ""));
+                    if (r != null) return r;
+                } catch (Exception e) { Debug.LogWarning(e.Message); }
+                return new Records();
+            }
             foreach(var file in new[]{path,path+".bak"})
             {
                 try {
                     if(!File.Exists(file)) continue;
-                    var r=JsonUtility.FromJson<Records>(File.ReadAllText(file));
-                    if(r==null||r.results==null) continue;
-                    r.frame=Mathf.Clamp(r.frame,0,Fleet.Names.Length-1);
-                    r.pilot=Clean(r.pilot).Trim();
-                    r.results.RemoveAll(x=>x==null||string.IsNullOrEmpty(x.name)||x.frame<0||x.frame>=Fleet.Names.Length);
-                    return r;
+                    var r = Parse(File.ReadAllText(file));
+                    if(r!=null) return r;
                 } catch(Exception e) { Debug.LogWarning(e.Message); }
             }
             return new Records();
         }
         public bool Save(string path)
         {
+            if (UsePrefsStorage)
+            {
+                try {
+                    PlayerPrefs.SetString(TvSaveKey, JsonUtility.ToJson(this, false));
+                    PlayerPrefs.Save();
+                    return true;
+                } catch (Exception e) { Debug.LogWarning("Could not save tvOS scores. " + e.Message); return false; }
+            }
             try {
                 string tmp=path+".new";
                 File.WriteAllText(tmp,JsonUtility.ToJson(this,true));

@@ -24,8 +24,11 @@ namespace Dustfall
         bool inBack, inConfirm;
         bool padAnyAction;
 
-        // DualSense rumble / haptics state
+        // DualSense rumble / haptics & tvOS exit grace timer
         float rumbleTime, rumbleLow, rumbleHigh;
+        float tvExitGrace;
+        bool tvWasAtRoot;
+        Color lastLightBarColor = Color.clear;
 
         // Touch gesture & virtual control state (Android phone)
         int orbitFingerId = -1;
@@ -70,6 +73,10 @@ namespace Dustfall
                 QualitySettings.vSyncCount = 1;
                 Application.targetFrameRate = 60;
                 detailHud = true;
+#if UNITY_TVOS && !UNITY_EDITOR
+                UnityEngine.tvOS.Remote.touchesEnabled = false;
+                UnityEngine.tvOS.Remote.reportAbsoluteDpadValues = false;
+#endif
             }
             else if (IsPhone)
             {
@@ -125,10 +132,13 @@ namespace Dustfall
             }
             else if (IsTV)
             {
-                urp.renderScale = 1f;
-                urp.msaaSampleCount = 4;
-                urp.shadowCascadeCount = 4;
-                urp.shadowDistance = 165f;
+                // Keep Apple TV 4K & Apple TV HD locked at 60 FPS on Metal without unused HDR FP16 buffers.
+                bool is4K = Screen.height > 1440;
+                urp.renderScale = is4K ? 0.85f : 1f;
+                urp.msaaSampleCount = is4K ? 2 : 4;
+                urp.shadowCascadeCount = 2;
+                urp.shadowDistance = 150f;
+                if (cam) cam.allowHDR = false;
             }
         }
 
@@ -179,14 +189,67 @@ namespace Dustfall
 
         void FullBox(Color c) => Box(uiFullX, uiFullY, uiFullW, uiFullH, c);
 
+        static bool IsSiriOrMicroRemote(Gamepad gp)
+        {
+            if (gp == null) return false;
+            string n = (gp.name + " " + gp.displayName + " " + gp.layout).ToLowerInvariant();
+            return n.Contains("remote") || n.Contains("microgamepad") || n.Contains("siri");
+        }
+
+        static bool HasGamepadActivity(Gamepad gp)
+        {
+            if (gp == null || !gp.enabled) return false;
+            return gp.buttonSouth.isPressed || gp.buttonEast.isPressed || gp.buttonWest.isPressed || gp.buttonNorth.isPressed
+                || gp.leftShoulder.isPressed || gp.rightShoulder.isPressed || gp.startButton.isPressed || gp.selectButton.isPressed
+                || gp.leftStickButton.isPressed || gp.rightStickButton.isPressed
+                || gp.dpad.ReadValue().sqrMagnitude > 0.04f
+                || gp.leftStick.ReadValue().sqrMagnitude > 0.06f
+                || gp.rightStick.ReadValue().sqrMagnitude > 0.06f
+                || gp.leftTrigger.ReadValue() > 0.15f || gp.rightTrigger.ReadValue() > 0.15f;
+        }
+
         static Gamepad ActiveGamepad()
         {
-            var cur = Gamepad.current;
-            if (cur != null && cur.enabled) return cur;
             var all = Gamepad.all;
+            // 1. Prefer any real DualSense / Extended controller that has live input this frame
+            for (int i = 0; i < all.Count; i++)
+            {
+                var g = all[i];
+                if (g != null && g.enabled && !IsSiriOrMicroRemote(g) && HasGamepadActivity(g))
+                    return g;
+            }
+            // 2. Next prefer Gamepad.current if it is a real controller (PS5 DualSense / Xbox / MFi)
+            var cur = Gamepad.current;
+            if (cur != null && cur.enabled && !IsSiriOrMicroRemote(cur))
+                return cur;
+            // 3. Next prefer any connected DualSense / Extended controller over a Siri Remote
+            for (int i = 0; i < all.Count; i++)
+            {
+                var g = all[i];
+                if (g != null && g.enabled && !IsSiriOrMicroRemote(g))
+                    return g;
+            }
+            // 4. Fallback to Siri Remote / MicroGamepad if no controller is paired yet
+            if (cur != null && cur.enabled) return cur;
             for (int i = 0; i < all.Count; i++)
                 if (all[i] != null && all[i].enabled) return all[i];
             return null;
+        }
+
+        void UpdateDualSenseLightBar(Gamepad gp)
+        {
+            if (gp == null || qa || filming) return;
+            if (gp is UnityEngine.InputSystem.DualShock.IDualShockHaptics ds)
+            {
+                Color target = Playing
+                    ? (hurt > 0.25f ? new Color(1f, 0.15f, 0.1f) : new Color(1f, 0.42f, 0.08f))
+                    : (Academy ? new Color(0.18f, 0.78f, 0.92f) : new Color(0.92f, 0.45f, 0.15f));
+                if ((target - lastLightBarColor).maxColorComponent > 0.04f)
+                {
+                    lastLightBarColor = target;
+                    try { ds.SetLightBarColor(target); } catch { }
+                }
+            }
         }
 
         static Vector2 ApplyDeadzone(Vector2 v, float dead = 0.16f)
@@ -233,20 +296,24 @@ namespace Dustfall
 
         void SyncTvOSRemote()
         {
-#if UNITY_TVOS && !UNITY_EDITOR
             bool atRoot = page == ScreenId.Chapters && lesson == Lesson.Catalog && !showing && !indexOpen;
-            UnityEngine.tvOS.Remote.allowExitToHome = atRoot;
+            if (atRoot && !tvWasAtRoot) tvExitGrace = 0.38f;
+            tvWasAtRoot = atRoot;
+#if UNITY_TVOS && !UNITY_EDITOR
+            // Delay allowExitToHome briefly after returning to Catalog so the ○ press that went Back never exits the app.
+            UnityEngine.tvOS.Remote.allowExitToHome = atRoot && tvExitGrace <= 0f && !gpBack && !Input.GetKey(KeyCode.Escape);
 #endif
         }
 
         void PollInput(float dt)
         {
             UpdateLayout();
+            if (tvExitGrace > 0f) tvExitGrace = Max(0f, tvExitGrace - dt);
             StepRumble(dt);
-            SyncTvOSRemote();
 
             var gp = ActiveGamepad();
-            hasGamepad = gp != null;
+            hasGamepad = gp != null && !IsSiriOrMicroRemote(gp);
+            UpdateDualSenseLightBar(gp);
 
             gpConfirm = gpBack = gpSquare = gpTriangle = gpL1 = gpR1 = gpL2Down = gpR2Down = gpL3 = gpR3 = gpStart = gpSelect = false;
             gpConfirmHeld = gpSquareHeld = gpBoostHeld = false;
@@ -333,6 +400,7 @@ namespace Dustfall
             bool keyConfirm = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
             inBack = keyBack || gpBack;
             inConfirm = keyConfirm || gpConfirm;
+            SyncTvOSRemote();
         }
 
         // Returns true if ANY current touch (or mouse button on desktop) is pressing inside the UI rect.

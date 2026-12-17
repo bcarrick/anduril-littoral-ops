@@ -17,6 +17,17 @@ public class DustfallTextures : AssetPostprocessor
         t.maxTextureSize=assetPath.EndsWith(".jpg")?2048:4096;
         t.wrapMode=tileable?TextureWrapMode.Repeat:TextureWrapMode.Clamp;
         t.textureCompression=assetPath.EndsWith(".jpg")?TextureImporterCompression.CompressedHQ:TextureImporterCompression.Uncompressed;
+
+        // Hardware ASTC 6x6 compression on Apple TV (tvOS) and Android cuts VRAM & package size ~10x without affecting macOS
+        foreach(string plat in new[]{"tvOS","Android"}){
+            var s=t.GetPlatformTextureSettings(plat);
+            s.name=plat;
+            s.overridden=true;
+            s.maxTextureSize=2048;
+            s.format=TextureImporterFormat.ASTC_6x6;
+            s.compressionQuality=85;
+            t.SetPlatformTextureSettings(s);
+        }
     }
 }
 public static class MacBuild

@@ -30,7 +30,8 @@ namespace Dustfall
             camera.nearClipPlane=.14f;camera.farClipPlane=640;
             camera.backgroundColor=new Color(.065f,.078f,.096f);camera.clearFlags=CameraClearFlags.SolidColor;
             bool isMobilePhone=Application.isMobilePlatform&&Application.platform!=RuntimePlatform.tvOS;
-            camera.allowHDR=!isMobilePhone;
+            bool isTv=Application.platform==RuntimePlatform.tvOS;
+            camera.allowHDR=!isMobilePhone&&!isTv;
             var urpCam=camera.gameObject.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
             urpCam.renderPostProcessing=false;
             sun=new GameObject("Dusk").AddComponent<Light>();
@@ -38,8 +39,8 @@ namespace Dustfall
             sun.shadows=LightShadows.Soft;sun.shadowBias=.10f;sun.shadowNormalBias=.36f;sun.shadowStrength=.92f;
             sun.transform.rotation=Quaternion.LookRotation(V(-.71f,-.66f,-.74f));
             QualitySettings.shadows=ShadowQuality.All;
-            QualitySettings.shadowCascades=isMobilePhone?2:4;
-            QualitySettings.shadowDistance=isMobilePhone?115:159;
+            QualitySettings.shadowCascades=(isMobilePhone||isTv)?2:4;
+            QualitySettings.shadowDistance=isMobilePhone?115:isTv?150:159;
             QualitySettings.shadowResolution=isMobilePhone?ShadowResolution.Medium:ShadowResolution.High;
             paint=MaterialFor("Surface","Hardpan");
             var ground=MaterialFor("Surface","Hardpan");ground.SetFloat("_Kind",1);

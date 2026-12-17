@@ -57,7 +57,7 @@ namespace Dustfall
             if(chapter==3)liquid.SetVector("_Deck",model.barge.position);
             reflection.CopyFrom(cam);reflection.enabled=false;
             reflection.cullingMask=cam.cullingMask&~(1<<4);
-            reflection.allowMSAA=false;reflection.useOcclusionCulling=false;
+            reflection.allowMSAA=false;
             reflection.targetTexture=reflectedSea;
             reflection.aspect=cam.aspect;
             var flip=Matrix4x4.Scale(V(1,-1,1));

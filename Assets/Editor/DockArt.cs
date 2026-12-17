@@ -48,6 +48,28 @@ public static class DockArt
         EnsureBanner(dir + "/AppIconFront_1280x768.png", 1280, 768, true);
         EnsureBanner(dir + "/TopShelf_1920x720.png", 1920, 720, false);
         AssetDatabase.Refresh();
+#if UNITY_TVOS
+        var smallBack = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/AppIconBack_400x240.png");
+        var smallFront = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/AppIconFront_400x240.png");
+        var largeBack = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/AppIconBack_1280x768.png");
+        var largeFront = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/AppIconFront_1280x768.png");
+        var topShelf = AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "/TopShelf_1920x720.png");
+
+        var appIcons = PlayerSettings.GetPlatformIcons(UnityEditor.Build.NamedBuildTarget.tvOS, UnityEditor.AppleTV.tvOSPlatformIconKind.App);
+        for (int i = 0; i < appIcons.Length; i++)
+        {
+            if (appIcons[i].width >= 1200 && largeBack && largeFront)
+                appIcons[i].SetTextures(new[] { largeFront, largeBack });
+            else if (smallBack && smallFront)
+                appIcons[i].SetTextures(new[] { smallFront, smallBack });
+        }
+        PlayerSettings.SetPlatformIcons(UnityEditor.Build.NamedBuildTarget.tvOS, UnityEditor.AppleTV.tvOSPlatformIconKind.App, appIcons);
+
+        var shelfIcons = PlayerSettings.GetPlatformIcons(UnityEditor.Build.NamedBuildTarget.tvOS, UnityEditor.AppleTV.tvOSPlatformIconKind.TopShelfImage);
+        for (int i = 0; i < shelfIcons.Length; i++)
+            if (topShelf) shelfIcons[i].SetTexture(topShelf);
+        PlayerSettings.SetPlatformIcons(UnityEditor.Build.NamedBuildTarget.tvOS, UnityEditor.AppleTV.tvOSPlatformIconKind.TopShelfImage, shelfIcons);
+#endif
     }
 
     static void EnsureBanner(string path, int w, int h, bool emblemOnly)
