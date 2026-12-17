@@ -62,7 +62,7 @@ public static class TvOSBuild
     public static void OnPostProcessBuild(BuildTarget target, string pathToBuiltProject)
     {
         if (target != BuildTarget.tvOS) return;
-
+#if UNITY_IOS || UNITY_TVOS
         string plistPath = Path.Combine(pathToBuiltProject, "Info.plist");
         if (!File.Exists(plistPath))
         {
@@ -72,52 +72,28 @@ public static class TvOSBuild
 
         try
         {
-            var doc = XDocument.Load(plistPath);
-            var dict = doc.Root?.Element("dict");
-            if (dict == null) return;
+            // Use Unity's PlistDocument so the file is written exactly as Xcode expects
+            // (no UTF-8 BOM, no empty "[]" internal subset in the DOCTYPE).
+            var plist = new UnityEditor.iOS.Xcode.PlistDocument();
+            plist.ReadFromFile(plistPath);
+            var root = plist.root;
 
-            SetPlistBool(dict, "GCSupportsControllerUserInteraction", true);
-            SetPlistBool(dict, "UIRequiresFullScreen", true);
-            SetPlistBool(dict, "ITSAppUsesNonExemptEncryption", false);
+            root.SetBoolean("GCSupportsControllerUserInteraction", true);
+            root.SetBoolean("UIRequiresFullScreen", true);
+            root.SetBoolean("ITSAppUsesNonExemptEncryption", false);
 
             // Advertise Extended Gamepad (PS5 DualSense / Xbox / MFi) + MicroGamepad (Siri Remote)
-            var controllers = new XElement("array",
-                new XElement("dict",
-                    new XElement("key", "ProfileName"),
-                    new XElement("string", "ExtendedGamepad")),
-                new XElement("dict",
-                    new XElement("key", "ProfileName"),
-                    new XElement("string", "MicroGamepad"))
-            );
-            SetPlistElement(dict, "GCSupportedGameControllers", controllers);
+            var controllers = root.CreateArray("GCSupportedGameControllers");
+            controllers.AddDict().SetString("ProfileName", "ExtendedGamepad");
+            controllers.AddDict().SetString("ProfileName", "MicroGamepad");
 
-            doc.Save(plistPath);
+            plist.WriteToFile(plistPath);
             Debug.Log("TvOSBuild: Patched Info.plist with PS5 DualSense ExtendedGamepad + tvOS settings.");
         }
         catch (Exception e)
         {
             Debug.LogWarning("TvOSBuild: Could not patch Info.plist: " + e.Message);
         }
-    }
-
-    static void SetPlistBool(XElement dict, string key, bool value)
-    {
-        SetPlistElement(dict, key, new XElement(value ? "true" : "false"));
-    }
-
-    static void SetPlistElement(XElement dict, string key, XElement valueElement)
-    {
-        var existingKey = dict.Elements("key").FirstOrDefault(k => k.Value == key);
-        if (existingKey != null)
-        {
-            var next = existingKey.ElementsAfterSelf().FirstOrDefault();
-            if (next != null) next.ReplaceWith(valueElement);
-            else existingKey.AddAfterSelf(valueElement);
-        }
-        else
-        {
-            dict.Add(new XElement("key", key));
-            dict.Add(valueElement);
-        }
+#endif
     }
 }
